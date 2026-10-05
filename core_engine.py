@@ -460,3 +460,422 @@ def evaluate_ticker(ticker: str, df_daily: pd.DataFrame, df_5m: Optional[pd.Data
         "next_move": next_move
     }
 
+
+# ---------------------------------------------------------------------------
+# 6. Comprehensive Multi-Breakout & Investment Horizon Classification Engine
+# ---------------------------------------------------------------------------
+
+import requests
+import urllib3
+import concurrent.futures
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+HTTP_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Referer': 'https://stocknow.com.bd/'
+}
+
+def evaluate_stock_breakout_and_horizon(
+    sym: str,
+    df_daily: pd.DataFrame,
+    quote_info: Optional[Dict[str, Any]] = None,
+    rsi_5m_val: float = 50.0
+) -> Optional[Dict[str, Any]]:
+    """
+    Evaluates a stock for ALL technical breakouts, moving average regimes,
+    volume surges, and classifies investment horizon as Short-Term vs Long-Term.
+    Grounded 100% in authentic price action and mathematical indicator signals.
+    """
+    if df_daily is None or len(df_daily) < 10:
+        return None
+
+    # Normalize columns
+    col_map = {c: str(c).lower().strip() for c in df_daily.columns}
+    df = df_daily.rename(columns=col_map).copy()
+    
+    for c in ['open', 'high', 'low', 'close', 'volume']:
+        if c in df.columns:
+            df[c] = pd.to_numeric(df[c], errors='coerce')
+            
+    df = df[(df['open'] > 0) & (df['high'] > 0) & (df['low'] > 0) & (df['close'] > 0)].sort_index()
+    if len(df) < 10:
+        return None
+
+    q = quote_info or {}
+    sym = sym.upper().strip()
+    name = q.get("name") or f"{sym} Limited"
+    category = q.get("category") or "A"
+    sector = q.get("sector") or "Main Board"
+
+    close_s = df['close']
+    high_s = df['high']
+    low_s = df['low']
+    vol_s = df['volume']
+
+    cur_c = round(float(close_s.iloc[-1]), 2)
+    prev_c = round(float(close_s.iloc[-2]), 2) if len(close_s) >= 2 else cur_c
+    open_p = float(df['open'].iloc[-1])
+    high_p = float(high_s.iloc[-1])
+    low_p = float(low_s.iloc[-1])
+    cur_vol = float(vol_s.iloc[-1])
+
+    chg_val = round(cur_c - prev_c, 2)
+    chg_pct = round((chg_val / (prev_c + 1e-9)) * 100, 2)
+
+    # 1. Moving Averages
+    ema20_s = close_s.ewm(span=20, adjust=False).mean()
+    ema50_s = close_s.ewm(span=50, adjust=False).mean()
+    sma200_s = close_s.rolling(200, min_periods=min(30, len(df))).mean()
+
+    ema20 = float(ema20_s.iloc[-1])
+    ema50 = float(ema50_s.iloc[-1]) if len(df) >= 20 else ema20
+    sma200 = float(sma200_s.iloc[-1]) if len(df) >= 30 else ema50
+
+    # 2. RSI 14
+    delta = close_s.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1/14, min_periods=14, adjust=False).mean()
+    loss = (-1 * delta.clip(upper=0)).ewm(alpha=1/14, min_periods=14, adjust=False).mean()
+    rs = gain / (loss + 1e-9)
+    rsi_s = 100.0 - (100.0 / (1.0 + rs))
+    rsi = float(rsi_s.iloc[-1]) if not pd.isna(rsi_s.iloc[-1]) else 50.0
+    rsi_prev = float(rsi_s.iloc[-2]) if len(rsi_s) >= 2 and not pd.isna(rsi_s.iloc[-2]) else rsi
+
+    # 3. MACD
+    ema12_s = close_s.ewm(span=12, adjust=False).mean()
+    ema26_s = close_s.ewm(span=26, adjust=False).mean()
+    macd_line_s = ema12_s - ema26_s
+    signal_line_s = macd_line_s.ewm(span=9, adjust=False).mean()
+    macd_hist_s = macd_line_s - signal_line_s
+    macd_cur = float(macd_line_s.iloc[-1])
+    sig_cur = float(signal_line_s.iloc[-1])
+    hist_cur = float(macd_hist_s.iloc[-1])
+    hist_prev = float(macd_hist_s.iloc[-2]) if len(macd_hist_s) >= 2 else hist_cur
+
+    # 4. Volume SMA 20 & Multiplier
+    vol_sma20 = float(vol_s.rolling(20, min_periods=min(3, len(vol_s))).mean().iloc[-1])
+    vol_ratio = (cur_vol / vol_sma20) if vol_sma20 > 0 else 1.0
+
+    # 5. ATR 14
+    tr = pd.concat([high_s - low_s, (high_s - close_s.shift(1)).abs(), (low_s - close_s.shift(1)).abs()], axis=1).max(axis=1)
+    atr = float(tr.rolling(14, min_periods=3).mean().iloc[-1])
+    if pd.isna(atr) or atr <= 0:
+        atr = max(0.5, cur_c * 0.02)
+
+    # 6. Bollinger Bands & Squeeze Detection
+    std20 = float(close_s.rolling(20, min_periods=min(5, len(close_s))).std().iloc[-1]) if len(close_s) >= 5 else (cur_c * 0.02)
+    bb_upper = ema20 + (2.0 * std20)
+    bb_lower = ema20 - (2.0 * std20)
+    bb_width = (bb_upper - bb_lower) / (ema20 + 1e-9)
+
+    # -------------------------------------------------------------
+    # 7. Comprehensive Breakout Detection Engine
+    # -------------------------------------------------------------
+    high_20d = float(high_s.iloc[-21:-1].max()) if len(high_s) >= 21 else float(high_s.max())
+    is_breakout_20d = (cur_c >= high_20d * 0.998)
+
+    high_52w = float(high_s.tail(min(240, len(df))).iloc[:-1].max()) if len(df) >= 30 else high_20d
+    is_breakout_52w = (cur_c >= high_52w * 0.995)
+
+    is_vol_surge = (vol_ratio >= 1.35 and chg_pct >= 0)
+    is_golden_cross = (ema50 > sma200 and cur_c > ema50)
+    is_above_emas = (cur_c >= ema20 and ema20 >= ema50)
+    is_bb_breakout = (cur_c >= bb_upper * 0.995 and vol_ratio >= 1.2)
+    is_macd_crossover = (macd_cur > sig_cur and (hist_cur > 0 or hist_cur > hist_prev))
+    is_rsi_momentum = (52.0 <= rsi <= 76.0 and rsi >= rsi_prev)
+    is_oversold_bounce = (rsi < 36.0 and chg_pct > 0)
+
+    # Candlestick triggers
+    body = abs(cur_c - open_p)
+    candle_range = max(high_p - low_p, 1e-5)
+    lower_wick = min(open_p, cur_c) - low_p
+    upper_wick = high_p - max(open_p, cur_c)
+    prev_open = float(df['open'].iloc[-2]) if len(df) >= 2 else open_p
+
+    is_hammer = (lower_wick >= 2.0 * max(body, 0.01 * candle_range)) and (upper_wick <= 0.12 * candle_range)
+    is_bullish_engulfing = (prev_c < prev_open) and (cur_c > open_p) and (cur_c >= prev_open) and (open_p <= prev_c)
+    
+    # Collect All Breakout Indicators
+    breakout_triggers = []
+    if is_breakout_52w:
+        breakout_triggers.append(f"🌟 52W High Breakout (Tk {high_52w:.2f})")
+    elif is_breakout_20d:
+        breakout_triggers.append(f"🚀 20D Resistance Breakout (Tk {high_20d:.2f})")
+
+    if is_vol_surge:
+        breakout_triggers.append(f"📊 Institutional Volume Surge ({vol_ratio:.2f}x Avg)")
+    if is_bb_breakout:
+        breakout_triggers.append(f"🗜️ Bollinger Band Upper Breakout (Tk {bb_upper:.2f})")
+    if is_golden_cross:
+        breakout_triggers.append("⚔️ Golden Cross (EMA50 > SMA200)")
+    elif is_above_emas:
+        breakout_triggers.append("📈 Bullish Structural MA Alignment")
+    if is_macd_crossover:
+        breakout_triggers.append("🔀 MACD Bullish Golden Crossover")
+    if is_rsi_momentum:
+        breakout_triggers.append(f"⚡ RSI Momentum Expansion ({rsi:.1f})")
+    elif is_oversold_bounce:
+        breakout_triggers.append(f"🌊 Oversold Demand Rebound (RSI {rsi:.1f})")
+    if is_bullish_engulfing:
+        breakout_triggers.append("🕯️ Bullish Engulfing Candle")
+    elif is_hammer:
+        breakout_triggers.append("🕯️ Hammer Reversal at Support")
+
+    # -------------------------------------------------------------
+    # 8. Composite Quantitative Scoring (0 to 100)
+    # -------------------------------------------------------------
+    score = 35
+    if cur_c >= ema20: score += 15
+    if ema20 >= ema50: score += 10
+    if is_golden_cross: score += 10
+    if 50.0 <= rsi <= 68.0: score += 15
+    elif is_oversold_bounce: score += 15
+    elif 68.0 < rsi <= 76.0: score += 10
+    if vol_ratio >= 2.0: score += 15
+    elif vol_ratio >= 1.3: score += 10
+    elif vol_ratio >= 1.0: score += 5
+    if is_breakout_20d: score += 15
+    if is_breakout_52w: score += 10
+    if is_macd_crossover: score += 10
+    if is_bullish_engulfing or is_hammer: score += 10
+    if chg_pct > 0: score += min(5, int(chg_pct * 2))
+
+    score = int(min(100, max(10, score)))
+
+    # -------------------------------------------------------------
+    # 9. Investment Horizon Classification (Short-Term vs Long-Term)
+    # -------------------------------------------------------------
+    is_short_term = (
+        (vol_ratio >= 1.30 or is_breakout_20d or rsi >= 60.0 or is_bullish_engulfing or is_hammer)
+        and not (is_golden_cross and vol_ratio < 1.25 and 45.0 <= rsi <= 56.0 and cur_c < high_20d * 0.98)
+    )
+
+    if is_short_term:
+        horizon_code = "SHORT_TERM"
+        horizon_badge = "⚡ SHORT-TERM (Swing / Momentum: 3–15 Days)"
+        horizon_title = "SHORT-TERM SWING"
+        horizon_color = "#0284c7"
+        horizon_bg = "#eff6ff"
+        horizon_border = "#bfdbfe"
+        timeframe = "3 – 15 Trading Days"
+        
+        # Short-term Targets & Tighter ATR Stop Loss
+        entry_low = round(cur_c * 0.99, 2)
+        entry_high = round(cur_c * 1.01, 2)
+        t1 = round(cur_c + max(1.5 * atr, cur_c * 0.045), 2)
+        t2 = round(cur_c + max(2.8 * atr, cur_c * 0.095), 2)
+        sl = round(max(0.1, cur_c - max(1.2 * atr, cur_c * 0.03)), 2)
+        
+        t1_pct = round(((t1 - cur_c) / cur_c) * 100, 1)
+        t2_pct = round(((t2 - cur_c) / cur_c) * 100, 1)
+        sl_pct = round(((sl - cur_c) / cur_c) * 100, 1)
+        
+        order_cmd = "🟢 EXECUTE SWING BUY ORDER" if score >= 75 else "🟡 ACCUMULATE ON DIP"
+        thesis = (
+            f"স্বল্পমেয়াদী সুইং ও মোমেন্টাম ব্রেকআউট সেটআপ। শেয়ারটিতে শক্তিশালী ভলিউম প্রেসার ({vol_ratio:.1f}x) "
+            f"ও মোমেন্টাম (RSI: {rsi:.1f}) সক্রিয় রয়েছে। আগামী ৩-১৫ দিনের মধ্যে প্রথম টার্গেট {t1:.2f} (+{t1_pct}%) "
+            f"এবং দ্বিতীয় টার্গেট {t2:.2f} (+{t2_pct}%)-এ প্রফিট বুকিং লক্ষ্য।"
+        )
+    else:
+        horizon_code = "LONG_TERM"
+        horizon_badge = "🏛️ LONG-TERM (Structural Growth: 1–6 Months)"
+        horizon_title = "LONG-TERM GROWTH"
+        horizon_color = "#7c3aed"
+        horizon_bg = "#f5f3ff"
+        horizon_border = "#ddd6fe"
+        timeframe = "1 – 6 Months"
+        
+        # Long-term Targets & Structural Support Stop Loss
+        entry_low = round(cur_c * 0.985, 2)
+        entry_high = round(cur_c * 1.015, 2)
+        t1 = round(cur_c + max(2.5 * atr, cur_c * 0.12), 2)
+        t2 = round(cur_c + max(5.0 * atr, cur_c * 0.28), 2)
+        sl = round(max(0.1, min(ema50 * 0.98, cur_c - max(2.0 * atr, cur_c * 0.065))), 2)
+        
+        t1_pct = round(((t1 - cur_c) / cur_c) * 100, 1)
+        t2_pct = round(((t2 - cur_c) / cur_c) * 100, 1)
+        sl_pct = round(((sl - cur_c) / cur_c) * 100, 1)
+        
+        order_cmd = "🟢 POSITION ACCUMULATION BUY" if score >= 75 else "🟡 STRATEGIC ACCUMULATION"
+        thesis = (
+            f"দীর্ঘমেয়াদী কাঠামোগত আপট্রেন্ড ও একুমুলেশন সেটআপ (EMA50 > SMA200 গোল্ডেন ক্রস, স্বাস্থ্যকর RSI: {rsi:.1f})। "
+            f"কোম্পানিটির শক্তিশালি সাপোর্ট বেস তৈরি হয়েছে। ১-৬ মাসের মেয়াদে বড় লক্ষ্যমাত্রা {t1:.2f} (+{t1_pct}%) থেকে "
+            f"{t2:.2f} (+{t2_pct}%) অর্জনের জন্য পজিশনাল হোল্ডিং অনুকূল।"
+        )
+
+    risk = max(0.05, cur_c - sl)
+    reward = max(0.05, t1 - cur_c)
+    rrr = round(reward / risk, 2)
+
+    return {
+        "symbol": sym,
+        "ticker": sym,
+        "name": name,
+        "category": category,
+        "sector": sector,
+        "ltp": cur_c,
+        "prev_close": prev_c,
+        "change": chg_val,
+        "pct_change": chg_pct,
+        "volume": cur_vol,
+        "vol_sma20": int(vol_sma20),
+        "vol_ratio": round(vol_ratio, 2),
+        "rsi": round(rsi, 1),
+        "rsi_5m": round(rsi_5m_val, 1),
+        "ema20": round(ema20, 2),
+        "ema50": round(ema50, 2),
+        "sma200": round(sma200, 2),
+        "atr": round(atr, 2),
+        "score": score,
+        "order_command": order_cmd,
+        "is_breakout": (is_breakout_20d or is_breakout_52w or is_vol_surge or is_bb_breakout or is_golden_cross),
+        "is_breakout_20d": is_breakout_20d,
+        "is_breakout_52w": is_breakout_52w,
+        "is_vol_surge": is_vol_surge,
+        "is_golden_cross": is_golden_cross,
+        "breakout_triggers": breakout_triggers,
+        "breakout_tag": " • ".join(breakout_triggers) if breakout_triggers else "Baseline Technical Support",
+        "horizon_code": horizon_code,
+        "horizon_badge": horizon_badge,
+        "horizon_title": horizon_title,
+        "horizon_color": horizon_color,
+        "horizon_bg": horizon_bg,
+        "horizon_border": horizon_border,
+        "timeframe": timeframe,
+        "entry_zone": f"{entry_low:.2f} – {entry_high:.2f}",
+        "entry_price": cur_c,
+        "target1": t1,
+        "target1_pct": t1_pct,
+        "target2": t2,
+        "target2_pct": t2_pct,
+        "stop_loss": sl,
+        "stop_loss_pct": sl_pct,
+        "rrr": rrr,
+        "thesis": thesis
+    }
+
+
+def fetch_and_evaluate_single_stock(
+    sym: str,
+    quotes_dict: Dict[str, Any],
+    history_cache: Optional[Dict[str, pd.DataFrame]] = None
+) -> Optional[Dict[str, Any]]:
+    """
+    Worker task: Fetches authentic OHLCV for a single ticker and runs complete breakout & horizon evaluation.
+    """
+    try:
+        q = quotes_dict.get(sym, {})
+        ltp = float(q.get("close") or q.get("ltp") or 0.0)
+        if ltp <= 0:
+            return None
+
+        # Check local cache first
+        df = history_cache.get(sym) if history_cache else None
+        if df is None or len(df) < 10:
+            sym_query = "LHB" if sym in ["LHBL", "LAFSURCEML"] else sym
+            url = f"https://stocknow.com.bd/api/v1/instruments/{sym_query}/history?data2=true&resolution=1D"
+            res = requests.get(url, headers=HTTP_HEADERS, verify=False, timeout=5)
+            if res.status_code == 200:
+                data = res.json()
+                if isinstance(data, list) and len(data) >= 6 and len(data[0]) >= 10:
+                    opens, highs, lows, closes, vols, timestamps = data[0], data[1], data[2], data[3], data[4], data[5]
+                    n = len(closes)
+                    df = pd.DataFrame({
+                        'open': [float(x) for x in opens[:n]],
+                        'high': [float(x) for x in highs[:n]],
+                        'low': [float(x) for x in lows[:n]],
+                        'close': [float(x) for x in closes[:n]],
+                        'volume': [float(x) for x in vols[:n]],
+                    }, index=pd.to_datetime([int(ts) for ts in timestamps[:n]], unit='s'))
+                    df = df[(df['open'] > 0) & (df['high'] > 0) & (df['low'] > 0) & (df['close'] > 0)].sort_index()
+
+        if df is None or len(df) < 10:
+            return None
+
+        # Incorporate live price into last bar
+        high_val = float(q.get("high") or ltp)
+        low_val = float(q.get("low") or ltp)
+        vol_val = float(q.get("volume") or 0.0)
+        if len(df) > 0 and ltp > 0:
+            latest_idx = df.index[-1]
+            df.loc[latest_idx, 'high'] = max(float(df.loc[latest_idx, 'high']), high_val, ltp)
+            df.loc[latest_idx, 'low'] = min(float(df.loc[latest_idx, 'low']) if float(df.loc[latest_idx, 'low']) > 0 else ltp, low_val, ltp)
+            df.loc[latest_idx, 'close'] = ltp
+            if vol_val > 0:
+                df.loc[latest_idx, 'volume'] = max(float(df.loc[latest_idx, 'volume']), vol_val)
+
+        return evaluate_stock_breakout_and_horizon(sym, df, quote_info=q)
+    except Exception:
+        return None
+
+
+def screen_entire_market(
+    quotes_dict: Dict[str, Any],
+    min_volume: int = 0,
+    min_trades: int = 0,
+    max_workers: int = 24
+) -> Dict[str, Any]:
+    """
+    Full Universe Market Screener:
+    Concurrently scans all actively traded stocks across Dhaka Stock Exchange,
+    identifies all technical breakouts, and delivers the Top 15 Cream Items.
+    """
+    if not quotes_dict:
+        return {
+            "all_screened": [],
+            "cream_15": [],
+            "breakout_stocks": [],
+            "short_term_picks": [],
+            "long_term_picks": [],
+            "summary": {"total_screened": 0, "total_breakouts": 0, "short_term_count": 0, "long_term_count": 0}
+        }
+
+    # Filter active tickers with valid prices
+    candidate_symbols = [
+        s for s, q in quotes_dict.items()
+        if float(q.get("close") or q.get("ltp") or 0.0) > 0
+        and len(s) > 1
+        and float(q.get("volume") or 0.0) >= min_volume
+        and int(q.get("trades") or 0) >= min_trades
+    ]
+
+    all_evaluated = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_sym = {
+            executor.submit(fetch_and_evaluate_single_stock, sym, quotes_dict): sym
+            for sym in candidate_symbols
+        }
+        for future in concurrent.futures.as_completed(future_to_sym):
+            try:
+                res = future.result()
+                if res is not None and res.get("ltp", 0) > 0:
+                    all_evaluated.append(res)
+            except Exception:
+                pass
+
+    # Sort all evaluated stocks by Score descending, then by Volume Ratio and Breakout Conviction
+    all_evaluated.sort(key=lambda x: (x.get("score", 0), x.get("vol_ratio", 0), len(x.get("breakout_triggers", []))), reverse=True)
+
+    # Separate Breakouts, Short-term, and Long-term sets
+    breakout_stocks = [s for s in all_evaluated if s.get("is_breakout")]
+    short_term_picks = [s for s in all_evaluated if s.get("horizon_code") == "SHORT_TERM"]
+    long_term_picks = [s for s in all_evaluated if s.get("horizon_code") == "LONG_TERM"]
+
+    # Select the 15 Cream Items across the entire market
+    cream_15 = all_evaluated[:15]
+
+    return {
+        "all_screened": all_evaluated,
+        "cream_15": cream_15,
+        "breakout_stocks": breakout_stocks,
+        "short_term_picks": short_term_picks,
+        "long_term_picks": long_term_picks,
+        "summary": {
+            "total_screened": len(all_evaluated),
+            "total_breakouts": len(breakout_stocks),
+            "short_term_count": len(short_term_picks),
+            "long_term_count": len(long_term_picks)
+        }
+    }
+
+

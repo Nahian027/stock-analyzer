@@ -394,18 +394,28 @@ def load_ohlcv(symbol_or_path: str, min_bars: int = 60) -> Optional[pd.DataFrame
     return None
 
 def get_market_ticker_universe() -> List[str]:
-    """Retrieves active ticker universe from DSE live trade feed or high-liquidity defaults."""
+    """Retrieves active ticker universe from StockNow live feed or DSE trade feed."""
     tickers = []
     try:
-        import bdshare
-        dse_df = bdshare.get_current_trade_data()
-        if dse_df is not None and not dse_df.empty and 'symbol' in dse_df.columns:
-            tickers = [str(s).strip().upper() for s in dse_df['symbol'].dropna().unique() if len(str(s).strip()) > 1]
+        url = "https://stocknow.com.bd/api/v1/instruments"
+        res = requests.get(url, headers=HTTP_HEADERS, verify=False, timeout=8)
+        if res.status_code == 200:
+            raw = res.json()
+            if isinstance(raw, dict):
+                tickers = [str(k).strip().upper() for k, v in raw.items() if float(v.get('close') or v.get('ltp') or 0) > 0 and len(str(k).strip()) > 1]
     except Exception:
         pass
 
     if not tickers:
-        # High liquidity default universe of top DSE stocks
+        try:
+            import bdshare
+            dse_df = bdshare.get_current_trade_data()
+            if dse_df is not None and not dse_df.empty and 'symbol' in dse_df.columns:
+                tickers = [str(s).strip().upper() for s in dse_df['symbol'].dropna().unique() if len(str(s).strip()) > 1]
+        except Exception:
+            pass
+
+    if not tickers:
         tickers = [
             "GP", "BATBC", "SQURPHARMA", "BEXIMCO", "BRACBANK", "CITYBANK", "OLYMPIC",
             "RENATA", "LHB", "ROBI", "ISLAMIBANK", "UPGDCL", "EBL", "PUBALIBANK",

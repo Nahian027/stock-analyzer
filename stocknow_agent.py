@@ -324,8 +324,33 @@ Key Levels -> Entry: Tk {tech['entry_price']:.2f} | Target: Tk {tech['target_pri
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="StockNow Technical Trade Signal Automation Agent")
-    parser.add_argument("ticker", nargs="?", default="SQURPHARMA", help="Target DSE Ticker Symbol (e.g. SQURPHARMA, GP, BATBC)")
+    from core_engine import screen_entire_market
+    parser = argparse.ArgumentParser(description="StockNow Technical Trade Signal & Full Universe Breakout Agent")
+    parser.add_argument("ticker", nargs="?", default="", help="Target DSE Ticker Symbol (e.g. SQURPHARMA, GP, BATBC)")
+    parser.add_argument("--top15", action="store_true", help="Screen all DSE securities and output Top 15 Cream Items")
+    parser.add_argument("--breakouts", action="store_true", help="Output all active technical breakout stocks")
     args = parser.parse_args()
 
-    print(generate_trade_report(args.ticker))
+    if args.top15 or args.breakouts or not args.ticker:
+        print("[*] Fetching live instruments feed and screening entire DSE market...")
+        try:
+            res = requests.get("https://stocknow.com.bd/api/v1/instruments", headers=HTTP_HEADERS, verify=False, timeout=8)
+            quotes = res.json() if res.status_code == 200 else {}
+        except Exception:
+            quotes = {}
+
+        if quotes:
+            res_market = screen_entire_market(quotes, min_volume=0, max_workers=24)
+            cream = res_market["cream_15"]
+            print(f"\n===============================================================================")
+            print(f"  AUTONOMOUS AGENT: TOP 15 CREAM ITEMS SCREENED ACROSS {res_market['summary']['total_screened']} DSE STOCKS")
+            print(f"===============================================================================")
+            for i, it in enumerate(cream, 1):
+                h_tag = "SHORT-TERM" if it['horizon_code'] == 'SHORT_TERM' else "LONG-TERM "
+                print(f"{i:2d}. {it['symbol']:<12} | Tk {it['ltp']:>7.2f} ({it['pct_change']:+5.2f}%) | Score: {it['score']:>3d}/100 | {h_tag} | {it['breakout_tag'][:55]}")
+            print(f"===============================================================================\n")
+        else:
+            print(generate_trade_report(args.ticker or "SQURPHARMA"))
+    else:
+        print(generate_trade_report(args.ticker))
+

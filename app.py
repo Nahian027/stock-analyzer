@@ -14,8 +14,13 @@ import re
 import bdshare
 import concurrent.futures
 from concurrent.futures import ThreadPoolExecutor
-from bs4 import BeautifulSoup
-from core_engine import evaluate_ticker, calculate_rsi, get_accurate_next_move
+from core_engine import (
+    evaluate_ticker,
+    calculate_rsi,
+    get_accurate_next_move,
+    evaluate_stock_breakout_and_horizon,
+    screen_entire_market
+)
 from volume_agent import evaluate_institutional_entry, get_market_elapsed_minutes
 from stocknow_agent import fetch_ticker_data_stocknow, calculate_technical_indicators
 
@@ -5523,7 +5528,11 @@ Mathematical Ordering: S3 &lt; S2 &lt; S1 &lt; C &lt; R1 &lt; R2 &lt; R3
     else:
         st.warning(f"No historical archive records found for **{selected_symbol}**. Please verify the symbol or try again.")
 
-# ----------------- TAB: AUTONOMOUS QUANTITATIVE TRADING AGENT (TOP 15 BUY PICKS) ----------------- #
+# ----------------- TAB: AUTONOMOUS QUANTITATIVE TRADING AGENT (TOP 15 CREAM ITEMS) ----------------- #
+
+@st.cache_data(ttl=90)
+def get_cached_full_market_scan(quotes_data):
+    return screen_entire_market(quotes_data, min_volume=0, min_trades=0, max_workers=24)
 
 with tab_agent:
     st.markdown("""
@@ -5531,119 +5540,222 @@ with tab_agent:
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
             <div>
                 <div style="display: flex; align-items: center; gap: 10px;">
-                    <span style="font-size: 24px;">🤖</span>
+                    <span style="font-size: 26px;">🤖</span>
                     <div>
-                        <h2 style="margin: 0; font-size: 20px; font-weight: 900; color: #38bdf8; letter-spacing: -0.5px;">
+                        <h2 style="margin: 0; font-size: 21px; font-weight: 900; color: #38bdf8; letter-spacing: -0.5px;">
                             AUTONOMOUS QUANTITATIVE TRADING AGENT
                         </h2>
-                        <div style="font-size: 12px; color: #94a3b8; font-weight: 600; margin-top: 2px;">
-                            স্বয়ংক্রিয় প্রাতিষ্ঠানিক কোয়ান্টাম ইঞ্জিন • সেরা ১৫টি বাই অর্ডার রিকমেন্ডেশন (Top 15 Buy Recommendations)
+                        <div style="font-size: 12.5px; color: #94a3b8; font-weight: 600; margin-top: 3px;">
+                            সমগ্র মার্কেট স্ক্যানিং ইঞ্জিন • সেরা ১৫টি ক্রিম আইটেম (Top 15 Cream Stocks) • শর্ট-টার্ম বনাম লং-টার্ম ইনভেস্টমেন্ট ও ব্রেকআউট বিশ্লেষণ
                         </div>
                     </div>
                 </div>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
-                <span style="background: #064e3b; color: #34d399; border: 1px solid #059669; padding: 4px 12px; border-radius: 20px; font-size: 11.5px; font-weight: 800; display: flex; align-items: center; gap: 6px;">
-                    <span class="blink-dot-green" style="margin: 0;"></span> LIVE AGENT ACTIVE
+                <span style="background: #064e3b; color: #34d399; border: 1px solid #059669; padding: 5px 14px; border-radius: 20px; font-size: 12px; font-weight: 800; display: flex; align-items: center; gap: 6px;">
+                    <span class="blink-dot-green" style="margin: 0;"></span> FULL-MARKET ENGINE LIVE
                 </span>
             </div>
         </div>
     </div>
     """, unsafe_allow_html=True)
 
-    # 15 Core High-Liquidity Curated Equities for Top 15 Selection
-    agent_candidates = [
-        "SQURPHARMA", "GP", "BATBC", "BRACBANK", "WALTONHIL", "RENATA", "LHB", "IDLC", 
-        "ACMELAB", "BSRMSTEEL", "SONARBAINS", "CITYBANK", "ACI", "ROBI", "BEXIMCO"
-    ]
+    # 1. Concurrently Screen All Securities Across DSE Universe
+    with st.spinner("🔄 সমগ্র ঢাকা স্টক এক্সচেঞ্জের সকল শেয়ার স্ক্যান ও ব্রেকআউট বিশ্লেষণ করা হচ্ছে..."):
+        market_scan_result = get_cached_full_market_scan(unified_quotes)
 
-    scored_agent_setups = []
-    for sym in agent_candidates:
-        try:
-            c = get_unified_stock_analysis_payload(sym, unified_quotes)
-            if c and c.get("ltp", 0.0) > 0:
-                scored_agent_setups.append(c)
-        except Exception:
-            pass
+    all_screened = market_scan_result["all_screened"]
+    cream_15_all = market_scan_result["cream_15"]
+    breakout_stocks_all = market_scan_result["breakout_stocks"]
+    short_term_all = market_scan_result["short_term_picks"]
+    long_term_all = market_scan_result["long_term_picks"]
+    scan_summary = market_scan_result["summary"]
 
-    # Sort strictly descending by Score, then by Target 1 Gain
-    scored_agent_setups.sort(key=lambda x: (x.get("score", 0), x.get("target1_pct", 0)), reverse=True)
-    top_15_picks = scored_agent_setups[:15]
+    # 2. Executive Market-Wide Metrics Strip
+    em1, em2, em3, em4, em5 = st.columns(5)
+    with em1:
+        st.metric("🔍 মোট স্ক্রিন্ড শেয়ার", f"{scan_summary['total_screened']} টি", "DSE Universe")
+    with em2:
+        st.metric("🚀 সক্রিয় ব্রেকআউট স্টক", f"{scan_summary['total_breakouts']} টি", "Resistance / Vol / MA")
+    with em3:
+        st.metric("⚡ শর্ট-টার্ম অপরচুনিটি", f"{scan_summary['short_term_count']} টি", "Swing 3–15 Days")
+    with em4:
+        st.metric("🏛️ লং-টার্ম গ্রোথ সেটআপ", f"{scan_summary['long_term_count']} টি", "Hold 1–6 Months")
+    with em5:
+        top_avg_score = int(np.mean([x['score'] for x in cream_15_all])) if cream_15_all else 0
+        st.metric("⭐ সেরা ১৫ ক্রিম গড় স্কোর", f"{top_avg_score}/100", "Top Conviction")
 
-    for setup in top_15_picks:
-        sym_name = setup['symbol']
-        ltp_val = float(setup['ltp'])
-        pct_val = float(setup['pct_change'])
-        score_val = int(setup.get('score', 65))
-        rsi_5m_val = float(setup.get('rsi_5m', 50.0))
-        order_cmd = setup.get('order_command') or '🟢 EXECUTE BUY ORDER (ক্রয় নিশ্চিত করুন)'
-        e_zone = str(setup.get('entry_zone') or f"{ltp_val*0.99:.2f}–{ltp_val*1.01:.2f}")
-        t1_val = float(setup.get('target1', round(ltp_val * 1.05, 2)))
-        t1_pct = float(setup.get('target1_pct', 5.0))
-        t2_val = float(setup.get('target2', round(ltp_val * 1.10, 2)))
-        t2_pct = float(setup.get('target2_pct', 10.0))
-        fl_val = float(setup.get('floor', round(ltp_val * 0.98, 2)))
-        fl_pct = float(setup.get('floor_pct', -2.0))
-        action_msg = setup.get('action_detail') or f"শেয়ারটি ভ্যালু ডিমান্ড জোন থেকে রিবাউন্ড করছে (স্কোর: {score_val}/100, 5M RSI: {rsi_5m_val:.1f})। সাপোর্ট {fl_val:.2f}-এ স্টপ লস দিয়ে টার্গেট {t1_val:.2f} এর জন্য পজিশন নেওয়া যায়।"
-        
-        # Dynamic theme colors for SELL (Red box), HOLD (Yellow box), and BUY (Green box)
-        if "SELL" in order_cmd or "EXIT" in order_cmd or score_val < 40:
-            bg_col = setup.get('badge_bg') or "#fef2f2"
-            bdr_col = setup.get('border_color') or "#fca5a5"
-            bdg_col = setup.get('badge_color') or "#dc2626"
-        elif "HOLD" in order_cmd or "AWAIT" in order_cmd or "WATCH" in str(setup.get('signal', '')) or score_val < 55:
-            bg_col = setup.get('badge_bg') or "#fefce8"
-            bdr_col = setup.get('border_color') or "#fef08a"
-            bdg_col = setup.get('badge_color') or "#d97706"
-        else:
-            bg_col = setup.get('badge_bg') or "#f0fdf4"
-            bdr_col = setup.get('border_color') or "#86efac"
-            bdg_col = setup.get('badge_color') or "#16a34a"
+    st.write("---")
 
-        card_html = f"""
-        <div style="background: {bg_col}; border: 1.5px solid {bdr_col}; border-left: 8px solid {bdg_col}; border-radius: 12px; padding: 18px 22px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.03);">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; border-bottom: 1px dashed {bdr_col}; padding-bottom: 10px;">
-                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
-                    <span style="font-size: 20px; font-weight: 900; color: #0f172a;">{sym_name}</span>
-                    <span style="display: inline-block; font-size: 11.5px; font-weight: 800; background: {setup.get('trigger_tag_bg', '#eff6ff')}; color: {setup.get('trigger_tag_fg', '#1d4ed8')}; border: 1px solid {setup.get('trigger_tag_border', '#bfdbfe')}; padding: 3px 10px; border-radius: 6px;">{setup.get('trigger_tag', '')}</span>
-                    <span style="font-size: 13.5px; font-weight: 700; color: #475569;">LTP: Tk {ltp_val:.2f} ({pct_val:+.2f}%)</span>
-                </div>
-                <div style="background: {bdg_col}; color: white; padding: 5px 16px; border-radius: 20px; font-size: 13px; font-weight: 900; letter-spacing: 0.3px;">
-                    {order_cmd}
-                </div>
-            </div>
-            <div style="font-size: 13.5px; font-weight: 700; color: #1e293b; line-height: 1.6; margin-bottom: 14px;">
-                {action_msg}
-            </div>
-            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;">
-                <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px;">
-                    <div style="font-size: 10.5px; font-weight: 800; color: #64748b; margin-bottom: 2px;">ENTRY ZONE (প্রবেশ দর)</div>
-                    <div style="font-size: 16px; font-weight: 900; color: #0f172a;">Tk {e_zone}</div>
-                    <div style="font-size: 10.5px; color: #475569; margin-top: 2px;">Market Execution</div>
-                </div>
-                <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px;">
-                    <div style="font-size: 10.5px; font-weight: 800; color: #15803d; margin-bottom: 2px;">TARGET 1 (লক্ষ্যমাত্রা ১)</div>
-                    <div style="font-size: 16px; font-weight: 900; color: #15803d;">Tk {t1_val:.2f}</div>
-                    <div style="font-size: 10.5px; color: #166534; font-weight: 700; margin-top: 2px;">Gain: +{t1_pct:.1f}%</div>
-                </div>
-                <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px;">
-                    <div style="font-size: 10.5px; font-weight: 800; color: #0284c7; margin-bottom: 2px;">TARGET 2 (লক্ষ্যমাত্রা ২)</div>
-                    <div style="font-size: 16px; font-weight: 900; color: #0284c7;">Tk {t2_val:.2f}</div>
-                    <div style="font-size: 10.5px; color: #0369a1; font-weight: 700; margin-top: 2px;">Gain: +{t2_pct:.1f}%</div>
-                </div>
-                <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px;">
-                    <div style="font-size: 10.5px; font-weight: 800; color: #b91c1c; margin-bottom: 2px;">STOP LOSS (ঝুঁকি সীমা)</div>
-                    <div style="font-size: 16px; font-weight: 900; color: #b91c1c;">Tk {fl_val:.2f}</div>
-                    <div style="font-size: 10.5px; color: #991b1b; font-weight: 700; margin-top: 2px;">Risk: {fl_pct:.1f}%</div>
-                </div>
-            </div>
-        </div>
-        """
-        st.markdown(card_html, unsafe_allow_html=True)
+    # 3. Interactive Filter & Selection Controls
+    ag_col1, ag_col2 = st.columns([2.5, 1.5])
+    with ag_col1:
+        agent_filter = st.selectbox(
+            "🎯 ফিল্টার নির্বাচন করুন (Select Investment Horizon / Category):",
+            [
+                "🌟 All 15 Cream Items (Top Ranked Quality Picks)",
+                "⚡ Short-Term Investment Only (Swing / Momentum: 3–15 Days)",
+                "🏛️ Long-Term Investment Only (Structural Growth: 1–6 Months)",
+                "🚀 Active Breakout Setups Only"
+            ]
+        )
+    with ag_col2:
+        search_cream = st.text_input("🔍 Search Stock in Agent Picks", "", key="cream_search_input")
+
+    # Filter selections
+    if agent_filter.startswith("⚡ Short-Term"):
+        displayed_cream = [s for s in all_screened if s.get("horizon_code") == "SHORT_TERM"][:15]
+    elif agent_filter.startswith("🏛️ Long-Term"):
+        displayed_cream = [s for s in all_screened if s.get("horizon_code") == "LONG_TERM"][:15]
+    elif agent_filter.startswith("🚀 Active"):
+        displayed_cream = [s for s in all_screened if s.get("is_breakout")][:15]
+    else:
+        displayed_cream = cream_15_all
+
+    if search_cream.strip():
+        q_cr = search_cream.strip().upper()
+        displayed_cream = [s for s in displayed_cream if q_cr in s.get("symbol", "").upper() or q_cr in s.get("name", "").upper()]
+
+    # 4. Display 15 Cream Item Executive Cards
+    st.markdown(f"#### 🏆 নির্বাচিত সেরা ১৫টি ক্রিম স্টক ও ট্রেডিং স্ট্র্যাটেজি ({len(displayed_cream)} Selected Cream Equities):")
+
+    if displayed_cream:
+        for idx, setup in enumerate(displayed_cream):
+            sym_name = setup['symbol']
+            c_name = setup.get('name', f"{sym_name} Limited")
+            cat_name = setup.get('category', 'A')
+            ltp_val = float(setup['ltp'])
+            pct_val = float(setup['pct_change'])
+            score_val = int(setup.get('score', 65))
+            vol_ratio_val = float(setup.get('vol_ratio', 1.0))
+            rsi_val = float(setup.get('rsi', 50.0))
+            order_cmd = setup.get('order_command', '🟢 EXECUTE BUY ORDER')
+            
+            # Horizon info
+            h_badge = setup.get('horizon_badge', '⚡ SHORT-TERM (Swing: 3–15 Days)')
+            h_color = setup.get('horizon_color', '#0284c7')
+            h_bg = setup.get('horizon_bg', '#eff6ff')
+            h_border = setup.get('horizon_border', '#bfdbfe')
+            timeframe = setup.get('timeframe', '3 – 15 Days')
+            
+            # Breakout info
+            breakout_tag = setup.get('breakout_tag', 'Baseline Technical Support')
+            breakout_list = setup.get('breakout_triggers', [])
+            
+            # Execution levels
+            e_zone = setup.get('entry_zone', f"{ltp_val*0.99:.2f}–{ltp_val*1.01:.2f}")
+            t1_val = float(setup.get('target1', round(ltp_val * 1.05, 2)))
+            t1_pct = float(setup.get('target1_pct', 5.0))
+            t2_val = float(setup.get('target2', round(ltp_val * 1.10, 2)))
+            t2_pct = float(setup.get('target2_pct', 10.0))
+            sl_val = float(setup.get('stop_loss', round(ltp_val * 0.98, 2)))
+            sl_pct = float(setup.get('stop_loss_pct', -2.0))
+            rrr_val = float(setup.get('rrr', 1.5))
+            
+            thesis_text = setup.get('thesis', '')
+            
+            # Badges for breakout indicators
+            breakout_pills_html = "".join([
+                f'<span style="display: inline-block; font-size: 11px; font-weight: 800; background: #f0fdf4; color: #166534; border: 1px solid #86efac; padding: 2px 8px; border-radius: 6px; margin-right: 5px; margin-bottom: 4px;">{trig}</span>'
+                for trig in breakout_list
+            ]) if breakout_list else '<span style="display: inline-block; font-size: 11px; font-weight: 700; background: #f8fafc; color: #475569; border: 1px solid #cbd5e1; padding: 2px 8px; border-radius: 6px;">Baseline Support Accumulation</span>'
+
+            card_html = f"""<div style="background: #ffffff; border: 1.5px solid {h_border}; border-left: 8px solid {h_color}; border-radius: 12px; padding: 18px 22px; margin-bottom: 18px; box-shadow: 0 3px 10px rgba(0,0,0,0.04);">
+<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; border-bottom: 1px dashed #e2e8f0; padding-bottom: 10px;">
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+<span style="font-size: 13px; font-weight: 900; background: #0f172a; color: white; padding: 3px 10px; border-radius: 6px;">#{idx+1} CREAM PICK</span>
+<span style="font-size: 22px; font-weight: 900; color: #0f172a;">{sym_name}</span>
+<span style="font-size: 12px; color: #64748b; font-weight: 600;">({c_name} • Cat: {cat_name})</span>
+<span style="font-size: 15px; font-weight: 800; color: {'#15803d' if pct_val >= 0 else '#b91c1c'}; margin-left: 4px;">Tk {ltp_val:.2f} ({'+' if pct_val > 0 else ''}{pct_val:.2f}%)</span>
+</div>
+<div style="display: flex; align-items: center; gap: 8px;">
+<span style="background: {h_bg}; color: {h_color}; border: 1.2px solid {h_border}; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 800;">
+{h_badge}
+</span>
+<span style="background: {'#16a34a' if score_val >= 75 else '#0284c7'}; color: white; padding: 4px 14px; border-radius: 20px; font-size: 12px; font-weight: 900;">
+{order_cmd}
+</span>
+</div>
+</div>
+<div style="margin-bottom: 10px;">
+<span style="font-size: 11.5px; font-weight: 800; color: #475569; margin-right: 6px;">🎯 ব্রেকআউট সংকেত ও সূচক (Breakout Indicators Triggered):</span>
+{breakout_pills_html}
+</div>
+<div style="font-size: 13.5px; font-weight: 600; color: #1e293b; line-height: 1.6; margin-bottom: 14px; background: #f8fafc; border-left: 4px solid {h_color}; padding: 10px 14px; border-radius: 6px;">
+💡 <b>ইনভেস্টমেন্ট থিসিস ও স্ট্র্যাটেজি:</b> {thesis_text}
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px;">
+<div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px;">
+<div style="font-size: 10.5px; font-weight: 800; color: #64748b; margin-bottom: 2px;">ENTRY ZONE (প্রবেশ দর)</div>
+<div style="font-size: 16px; font-weight: 900; color: #0f172a;">Tk {e_zone}</div>
+<div style="font-size: 10.5px; color: #475569; margin-top: 2px;">Market Execution</div>
+</div>
+<div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 14px;">
+<div style="font-size: 10.5px; font-weight: 800; color: #15803d; margin-bottom: 2px;">TARGET 1 (প্রথম লক্ষ্য)</div>
+<div style="font-size: 16px; font-weight: 900; color: #15803d;">Tk {t1_val:.2f}</div>
+<div style="font-size: 10.5px; color: #166534; font-weight: 700; margin-top: 2px;">Gain: +{t1_pct:.1f}%</div>
+</div>
+<div style="background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 10px 14px;">
+<div style="font-size: 10.5px; font-weight: 800; color: #0284c7; margin-bottom: 2px;">TARGET 2 (দ্বিতীয় লক্ষ্য)</div>
+<div style="font-size: 16px; font-weight: 900; color: #0284c7;">Tk {t2_val:.2f}</div>
+<div style="font-size: 10.5px; color: #0369a1; font-weight: 700; margin-top: 2px;">Gain: +{t2_pct:.1f}%</div>
+</div>
+<div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 14px;">
+<div style="font-size: 10.5px; font-weight: 800; color: #b91c1c; margin-bottom: 2px;">STOP LOSS (ঝুঁকি সীমা)</div>
+<div style="font-size: 16px; font-weight: 900; color: #b91c1c;">Tk {sl_val:.2f}</div>
+<div style="font-size: 10.5px; color: #991b1b; font-weight: 700; margin-top: 2px;">Risk: {sl_pct:.1f}%</div>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: center; background: #f1f5f9; padding: 6px 12px; border-radius: 6px; font-size: 11.5px; font-weight: 700; color: #334155;">
+<span>⭐ কনভিকশন স্কোর: <b style="color: #0f172a;">{score_val}/100</b></span>
+<span>📊 ভলিউম সার্জ: <b style="color: {'#15803d' if vol_ratio_val >= 1.3 else '#334155'};">{vol_ratio_val:.2f}x</b></span>
+<span>⚡ 14-Day RSI: <b style="color: {'#15803d' if 50<=rsi_val<=68 else '#a16207'};">{rsi_val:.1f}</b></span>
+<span>⚖️ Risk-Reward Ratio (RRR): <b style="color: #15803d;">1 : {rrr_val:.2f}</b></span>
+<span>⏱️ ইনভেস্টমেন্ট মেয়াদ: <b style="color: {h_color};">{timeframe}</b></span>
+</div>
+</div>"""
+            st.markdown(card_html, unsafe_allow_html=True)
+    else:
+        st.info("ℹ️ No items matched the current agent filter. Switch filter to 'All 15 Cream Items'.")
+
+    # 5. Full 15 Cream Items Matrix Table
+    st.write("---")
+    st.subheader("📋 সেরা ১৫টি ক্রিম স্টকের সারসংক্ষেপ টেবিল (Top 15 Cream Items Matrix Table)")
+    
+    if cream_15_all:
+        cream_table_df = pd.DataFrame([{
+            "Rank": f"#{idx+1}",
+            "Symbol": r["symbol"],
+            "Investment Horizon": "⚡ SHORT-TERM (3-15D)" if r["horizon_code"] == "SHORT_TERM" else "🏛️ LONG-TERM (1-6M)",
+            "LTP (Tk)": f"Tk {r['ltp']:.2f}",
+            "Change (%)": f"{r['pct_change']:+.2f}%",
+            "Score": f"{r['score']}/100",
+            "Breakout Indicators": r["breakout_tag"],
+            "Volume Surge": f"{r['vol_ratio']:.2f}x",
+            "RSI (14)": f"{r['rsi']:.1f}",
+            "Entry Zone": f"Tk {r['entry_zone']}",
+            "Target 1 (+Gain)": f"Tk {r['target1']:.2f} (+{r['target1_pct']}%)",
+            "Target 2 (+Gain)": f"Tk {r['target2']:.2f} (+{r['target2_pct']}%)",
+            "Stop Loss": f"Tk {r['stop_loss']:.2f} ({r['stop_loss_pct']}%)",
+            "RRR": f"1 : {r['rrr']:.2f}"
+        } for idx, r in enumerate(cream_15_all)])
+
+        c_exp1, c_exp2 = st.columns([1.5, 3])
+        with c_exp1:
+            csv_cream_data = cream_table_df.to_csv(index=False).encode('utf-8')
+            st.download_button(
+                label="📥 Export Top 15 Cream Stocks (CSV)",
+                data=csv_cream_data,
+                file_name="dse_top_15_cream_stocks.csv",
+                mime="text/csv"
+            )
+        with c_exp2:
+            st.caption("100% গাণিতিক ও টেকনিক্যাল অ্যানালাইসিস ভিত্তিক সেরা ১৫টি রিকমেন্ডেশন।")
+
+        st.dataframe(cream_table_df, width="stretch", hide_index=True)
 
 
-
-# ----------------- TAB: MULTI-CONDITION TECHNICAL SCREENER WITH DYNAMIC PRESETS ----------------- #
+# ----------------- TAB: MULTI-CONDITION TECHNICAL SCREENER & ALL BREAKOUTS ----------------- #
 
 with tab_screener:
     st.markdown("""
@@ -5651,15 +5763,15 @@ with tab_screener:
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
             <div>
                 <h2 style="margin: 0; font-size: 20px; font-weight: 900; color: #14532d;">
-                    🎯 High-Precision Multi-Condition Technical Screener
+                    🎯 High-Precision Full-Market Screener & Breakout Engine
                 </h2>
                 <div style="font-size: 12.5px; color: #166534; margin-top: 4px; font-weight: 600;">
-                    Dynamic Preset Engines: Momentum Breakouts, Mean Reversion Oversold Dips & Consolidation Squeezes
+                    সকল শেয়ারের ব্রেকআউট (20D/52W High, Volume Surge, Golden Cross, Bollinger Squeeze) ও ইনভেস্টমেন্ট হরাইজন ট্র্যাকিং
                 </div>
             </div>
             <div style="background: #ffffff; border: 1px solid #bbf7d0; border-radius: 8px; padding: 6px 14px; text-align: right;">
-                <span style="font-size: 11px; color: #64748b; font-weight: 700; display: block;">কন্ডিশনাল ইঞ্জিন</span>
-                <span style="font-size: 11.5px; font-weight: 800; color: #15803d;">20D Breakouts + Bollinger/Keltner + RSI Dips</span>
+                <span style="font-size: 11px; color: #64748b; font-weight: 700; display: block;">মার্কেট কভারেজ</span>
+                <span style="font-size: 11.5px; font-weight: 800; color: #15803d;">All Active Securities in DSE</span>
             </div>
         </div>
     </div>
@@ -5671,232 +5783,119 @@ with tab_screener:
         preset_mode = st.selectbox(
             "🎯 ডায়নামিক প্রিসেট নির্বাচন করুন (Select Screener Preset Mode)",
             [
-                "🌟 All Matching Technical Setups (Unified Presets)",
-                "🚀 Preset 1: High-Volume Momentum Breakout (Close > 20D High + Vol ≥ 1.5x + 55 < RSI < 75)",
-                "🌊 Preset 2: Oversold Dip Buyers / Mean Reversion (Lower BB/50 EMA Touch + RSI < 42 + Bullish Candle)",
-                "🗜️ Preset 3: Consolidation Squeeze (BB inside Keltner Channels + 3-Session Volume Contraction)",
-                "🌐 Full Market Screener (All Market Instruments)"
+                "🌟 All Market Breakouts (Universe-Wide Breakout Setups)",
+                "🚀 Preset 1: High-Volume Momentum Breakouts (20D/52W High + Vol ≥ 1.35x + RSI Momentum)",
+                "⚡ Preset 2: Short-Term Swing & Momentum Setups (3–15 Days)",
+                "🏛️ Preset 3: Long-Term Structural Growth & Golden Cross Setups (1–6 Months)",
+                "📊 Preset 4: Institutional Volume Surges Only (Vol ≥ 1.4x Avg)",
+                "🌊 Preset 5: Oversold Demand Zone Dips & Rebounds (RSI < 40 / Support Bounce)",
+                "🗜️ Preset 6: Bollinger Band Squeeze & Volatility Breakouts",
+                "🌐 Full Market Universe (All 450+ Securities)"
             ],
             index=0
         )
     with sc_ctrl_col2:
-        search_sym = st.text_input("🔍 Search Stock Symbol (e.g. GP, SQURPHARMA, BRACBANK)", "", key="sc_search_box")
+        search_sym = st.text_input("🔍 Search Stock Symbol or Name", "", key="sc_search_box")
 
     # 2. Manual Custom Threshold Sliders
-    with st.expander("⚙️ ম্যানুয়াল ফিল্টারিং স্লাইডার ও থ্রেশহোল্ড টিউনিং (Manual Sliders: Volume, Price & RSI)", expanded=True):
+    with st.expander("⚙️ ম্যানুয়াল ফিল্টারিং স্লাইডার ও থ্রেশহোল্ড টিউনিং (Volume, Price & RSI)", expanded=False):
         sl_c1, sl_c2, sl_c3 = st.columns(3)
         with sl_c1:
-            min_vol_slider = st.slider("📊 Minimum Daily Volume (Shares)", min_value=0, max_value=500000, value=0, step=10000, help="Filter out low-liquidity illiquid stocks")
+            min_vol_slider = st.slider("📊 Minimum Daily Volume (Shares)", min_value=0, max_value=500000, value=0, step=5000, help="Filter out low-liquidity illiquid stocks")
         with sl_c2:
-            price_min_max = st.slider("💰 Price Range (Tk)", min_value=1.0, max_value=1200.0, value=(2.0, 1000.0), step=1.0, help="Filter by minimum and maximum LTP")
+            price_min_max = st.slider("💰 Price Range (Tk)", min_value=1.0, max_value=2500.0, value=(2.0, 2000.0), step=1.0, help="Filter by minimum and maximum LTP")
         with sl_c3:
             rsi_min_max = st.slider("⚡ 14-Day RSI Threshold Range", min_value=0.0, max_value=100.0, value=(0.0, 100.0), step=1.0, help="Constrain RSI bounds")
 
-    # 3. Comprehensive Multi-Condition Screener Evaluation (Parallel Engine)
-    all_symbols = sorted(list(unified_quotes.keys()))
+    # 3. Filter Screened Results from Master Engine
+    filtered_screener_results = []
     
-    if search_sym.strip():
-        q_sc = search_sym.strip().upper()
-        candidate_symbols = [s for s in all_symbols if q_sc in s or q_sc in get_stock_meta(s).get("name", "").upper()]
-    else:
-        liquid_syms = [
-            s for s, q in unified_quotes.items()
-            if float(q.get("ltp", 0.0)) > 0
-            and float(q.get("volume", 0.0)) >= min_vol_slider
-            and (price_min_max[0] <= float(q.get("ltp", 0.0)) <= price_min_max[1])
-        ]
-        wl_symbols = [s["symbol"] for s in WATCHLIST_STOCKS if s["symbol"] in unified_quotes]
-        top_liquid = sorted(liquid_syms, key=lambda s: float(unified_quotes[s].get("volume", 0)), reverse=True)[:80]
-        candidate_symbols = list(dict.fromkeys(wl_symbols + top_liquid))
+    for item in all_screened:
+        sym = item.get("symbol", "")
+        ltp = float(item.get("ltp", 0.0))
+        vol = float(item.get("volume", 0.0))
+        rsi_val = float(item.get("rsi", 50.0))
+        is_bo = item.get("is_breakout", False)
+        is_bo_20d = item.get("is_breakout_20d", False)
+        is_bo_52w = item.get("is_breakout_52w", False)
+        is_vol_surge = item.get("is_vol_surge", False)
+        is_gc = item.get("is_golden_cross", False)
+        h_code = item.get("horizon_code", "SHORT_TERM")
+        
+        # Apply Slider Filters
+        if vol < min_vol_slider:
+            continue
+        if not (price_min_max[0] <= ltp <= price_min_max[1]):
+            continue
+        if not (rsi_min_max[0] <= rsi_val <= rsi_min_max[1]):
+            continue
+            
+        # Apply Search Filter
+        if search_sym.strip():
+            q_sc = search_sym.strip().upper()
+            if not (q_sc in sym or q_sc in item.get("name", "").upper()):
+                continue
 
-    def evaluate_screener_single(sym):
-        try:
-            q = unified_quotes.get(sym, {})
-            ltp = float(q.get("ltp", 0.0))
-            if ltp <= 0:
-                return None
+        # Apply Preset Filters
+        if preset_mode.startswith("🌟 All Market Breakouts"):
+            if not is_bo:
+                continue
+        elif preset_mode.startswith("🚀 Preset 1"):
+            if not (is_bo_20d or is_bo_52w or (is_vol_surge and rsi_val >= 52.0)):
+                continue
+        elif preset_mode.startswith("⚡ Preset 2"):
+            if h_code != "SHORT_TERM":
+                continue
+        elif preset_mode.startswith("🏛️ Preset 3"):
+            if h_code != "LONG_TERM":
+                continue
+        elif preset_mode.startswith("📊 Preset 4"):
+            if not is_vol_surge:
+                continue
+        elif preset_mode.startswith("🌊 Preset 5"):
+            if not (rsi_val < 40.0 or any("Oversold" in t for t in item.get("breakout_triggers", []))):
+                continue
+        elif preset_mode.startswith("🗜️ Preset 6"):
+            if not any("Bollinger" in t for t in item.get("breakout_triggers", [])):
+                continue
 
-            chg = float(q.get("change", 0.0))
-            pct = float(q.get("pct_change", 0.0))
-            vol = float(q.get("volume", 0.0))
-            ycp = float(q.get("ycp", ltp))
-            high = float(q.get("high", ltp))
-            low = float(q.get("low", ltp))
-            open_p = float(q.get("open", 0.0)) if q.get("open") else None
-
-            if vol < min_vol_slider:
-                return None
-            if not (price_min_max[0] <= ltp <= price_min_max[1]):
-                return None
-
-            analysis = get_comprehensive_stock_analysis(sym, ltp, high, low, vol, ycp, chg, pct, open_p=open_p)
-            df_ind = analysis.get("df_indicators", pd.DataFrame())
-
-            if df_ind.empty or len(df_ind) < 10:
-                return None
-
-            close_s = df_ind["close"] if "close" in df_ind.columns else df_ind["Close"]
-            high_s = df_ind["high"] if "high" in df_ind.columns else df_ind["High"]
-            low_s = df_ind["low"] if "low" in df_ind.columns else df_ind["Low"]
-            vol_s = df_ind["volume"] if "volume" in df_ind.columns else df_ind["Volume"]
-
-            c_cur = float(close_s.iloc[-1])
-            rsi_val = float(analysis.get("rsi", 50.0))
-
-            if not (rsi_min_max[0] <= rsi_val <= rsi_min_max[1]):
-                return None
-
-            high_20d_prev = float(high_s.iloc[-21:-1].max()) if len(high_s) >= 21 else float(high_s.max())
-            is_breakout_20d = (c_cur >= high_20d_prev)
-
-            vol_sma20 = float(vol_s.rolling(20, min_periods=5).mean().iloc[-1]) if len(vol_s) >= 5 else vol
-            cur_vol = float(vol_s.iloc[-1]) if len(vol_s) > 0 else vol
-            vol_ratio = (cur_vol / vol_sma20) if vol_sma20 > 0 else 1.0
-
-            e20_s = df_ind["EMA_20"] if "EMA_20" in df_ind.columns else close_s.ewm(span=20, adjust=False).mean()
-            e50_s = df_ind["EMA_50"] if "EMA_50" in df_ind.columns else (df_ind["SMA_50"] if "SMA_50" in df_ind.columns else close_s.ewm(span=50, adjust=False).mean())
-            e20_cur = float(e20_s.iloc[-1])
-            e50_cur = float(e50_s.iloc[-1])
-
-            bb_up = df_ind["BB_Upper"] if "BB_Upper" in df_ind.columns else close_s * 1.03
-            bb_lo = df_ind["BB_Lower"] if "BB_Lower" in df_ind.columns else close_s * 0.97
-            sma20 = df_ind["SMA_20"] if "SMA_20" in df_ind.columns else close_s
-            bb_width_series = (bb_up - bb_lo) / (sma20 + 1e-9)
-            cur_bbw = float(bb_width_series.iloc[-1]) if len(bb_width_series) > 0 else 0.05
-            min_bbw_20 = float(bb_width_series.iloc[-20:].min()) if len(bb_width_series) >= 20 else cur_bbw
-            cur_bb_up = float(bb_up.iloc[-1])
-            cur_bb_lo = float(bb_lo.iloc[-1])
-
-            kc_up = df_ind["KC_Upper"] if "KC_Upper" in df_ind.columns else (e20_s + 1.5 * (high_s - low_s).rolling(14).mean())
-            kc_lo = df_ind["KC_Lower"] if "KC_Lower" in df_ind.columns else (e20_s - 1.5 * (high_s - low_s).rolling(14).mean())
-            cur_kc_up = float(kc_up.iloc[-1]) if len(kc_up) > 0 else cur_bb_up * 1.01
-            cur_kc_lo = float(kc_lo.iloc[-1]) if len(kc_lo) > 0 else cur_bb_lo * 0.99
-
-            bb_inside_kc = (cur_bb_up <= cur_kc_up) and (cur_bb_lo >= cur_kc_lo)
-            is_squeeze = bb_inside_kc or (cur_bbw <= min_bbw_20 * 1.25)
-
-            vol_declining_3d = (len(vol_s) >= 3) and (vol_s.iloc[-1] < vol_s.iloc[-2] < vol_s.iloc[-3])
-            vol_contracting = vol_declining_3d or (vol_ratio <= 0.90 and len(vol_s) >= 2 and vol_s.iloc[-1] < vol_s.iloc[-2])
-
-            patterns = detect_candlestick_patterns(df_ind)
-            bullish_candle = next((p for p in patterns if p["bias"] == "Bullish"), None)
-            candle_name = bullish_candle["pattern"] if bullish_candle else None
-
-            matched_presets = []
-            catalyst_descriptions = []
-
-            is_p1 = (is_breakout_20d or (c_cur >= high_20d_prev * 0.99 and c_cur > e20_cur)) and (vol_ratio >= 1.10) and (48.0 <= rsi_val <= 80.0)
-            if is_p1:
-                matched_presets.append("🚀 Momentum Breakout")
-                catalyst_descriptions.append(f"20D High Breakout (Tk {high_20d_prev:.2f}) + Volume Surge ({vol_ratio:.1f}x) + RSI Momentum ({rsi_val:.1f})")
-
-            touch_support = (float(low_s.iloc[-1]) <= cur_bb_lo * 1.015 and c_cur >= cur_bb_lo * 0.99) or (float(low_s.iloc[-1]) <= e50_cur * 1.015 and c_cur >= e50_cur * 0.99)
-            rsi_prev_v = float(df_ind["RSI"].iloc[-2]) if ("RSI" in df_ind.columns and len(df_ind) >= 2) else rsi_val
-            rsi_oversold = (rsi_val <= 42.0) or (rsi_prev_v <= 35.0 and rsi_val >= rsi_prev_v) or (rsi_val <= 38.0)
-            is_p2 = touch_support or (rsi_oversold and c_cur >= float(low_s.iloc[-1]))
-            if is_p2:
-                matched_presets.append("🌊 Oversold Dip Buy")
-                sup_tag = "Lower BB" if float(low_s.iloc[-1]) <= cur_bb_lo * 1.015 else "50 EMA / Support Zone"
-                catalyst_descriptions.append(f"Oversold Rebound (RSI {rsi_val:.1f}) at {sup_tag}" + (f" + {candle_name}" if candle_name else ""))
-
-            is_p3 = is_squeeze or vol_contracting
-            if is_p3:
-                matched_presets.append("🗜️ Squeeze Compression")
-                catalyst_descriptions.append(f"Bollinger Squeeze (Width: {cur_bbw*100:.1f}%) + 3-Session Volume Contraction")
-
-            if not catalyst_descriptions:
-                if c_cur > e20_cur:
-                    catalyst_descriptions.append(f"Above 20 EMA (Tk {e20_cur:.2f}) with RSI {rsi_val:.1f}")
-                else:
-                    catalyst_descriptions.append(f"Consolidation near Support with RSI {rsi_val:.1f}")
-
-            setup = analysis.get("stock_setup", {})
-            atr = setup.get("atr", float(df_ind["ATR"].iloc[-1]) if ("ATR" in df_ind.columns and pd.notnull(df_ind["ATR"].iloc[-1])) else (ltp * 0.025))
-            if atr <= 0: atr = ltp * 0.025
-            buy_low = round(min(ltp * 0.99, max(0.1, e20_cur * 0.995)), 2)
-            buy_high = round(ltp * 1.005, 2)
-            stop_loss = setup.get("floor", round(max(0.1, ltp - (1.2 * atr)), 2))
-            target_p = setup.get("target", round(ltp + (1.5 * atr), 2))
-            action_verdict = setup.get("signal", analysis.get("action", "HOLD"))
-
-            include_stock = False
-            if preset_mode.startswith("🌟 All Matching"):
-                include_stock = len(matched_presets) > 0 or analysis.get("score", 0) >= 50
-            elif preset_mode.startswith("🚀 Preset 1"):
-                include_stock = is_p1
-            elif preset_mode.startswith("🌊 Preset 2"):
-                include_stock = is_p2
-            elif preset_mode.startswith("🗜️ Preset 3"):
-                include_stock = is_p3
-            else:
-                include_stock = True
-
-            if search_sym.strip():
-                q_sc = search_sym.strip().lower()
-                if not (q_sc in sym.lower() or q_sc in analysis.get("name", "").lower()):
-                    include_stock = False
-
-            if include_stock:
-                return {
-                    "Ticker": sym,
-                    "Matched Preset": " • ".join(matched_presets) if matched_presets else "Baseline Technical",
-                    "Current Close (LTP)": f"Tk {ltp:.2f}",
-                    "Change (%)": f"{chg:+.2f} ({pct:+.2f}%)",
-                    "Volume": f"{int(vol):,}",
-                    "Volume Ratio": f"{vol_ratio:.2f}x",
-                    "RSI (14)": f"{rsi_val:.1f}",
-                    "Primary Catalyst & Condition Triggers": " • ".join(catalyst_descriptions),
-                    "Suggested Buy Zone": f"Tk {buy_low:.2f} – {buy_high:.2f}",
-                    "Stop Loss": f"Tk {stop_loss:.2f}",
-                    "Target (30D)": f"Tk {target_p:.2f}",
-                    "Verdict": action_verdict,
-                    "raw_score": analysis.get("score", 0),
-                    "raw_ltp": ltp,
-                    "raw_vol": vol,
-                    "raw_vol_ratio": vol_ratio,
-                    "raw_rsi": rsi_val,
-                    "raw_pct": pct
-                }
-            return None
-        except Exception:
-            return None
-
-    with ThreadPoolExecutor(max_workers=16) as executor:
-        evaluated_sc = list(executor.map(evaluate_screener_single, candidate_symbols))
-    screener_results = [r for r in evaluated_sc if r is not None]
+        filtered_screener_results.append(item)
 
     # 4. Summary Metrics Bar
-    p1_hits = sum(1 for r in screener_results if "Momentum Breakout" in r["Matched Preset"])
-    p2_hits = sum(1 for r in screener_results if "Oversold Dip Buy" in r["Matched Preset"])
-    p3_hits = sum(1 for r in screener_results if "Squeeze Compression" in r["Matched Preset"])
-
     sc_m1, sc_m2, sc_m3, sc_m4 = st.columns(4)
     with sc_m1:
-        st.metric("🎯 মোট ফিল্টার্ড শেয়ার", f"{len(screener_results)} টি", "সিলেক্টেড ফিল্টার অনুযায়ী")
+        st.metric("🎯 ফিল্টার্ড শেয়ার সংখ্যা", f"{len(filtered_screener_results)} টি", "Selected Criteria")
     with sc_m2:
-        st.metric("🚀 Preset 1: Breakout Hits", f"{p1_hits} টি", "20D High + 1.5x Vol + RSI")
+        bo_hits = sum(1 for r in filtered_screener_results if r.get("is_breakout"))
+        st.metric("🚀 ব্রেকআউট শেয়ার", f"{bo_hits} টি", "Breakout Confirmed")
     with sc_m3:
-        st.metric("🌊 Preset 2: Oversold Dips", f"{p2_hits} টি", "Lower BB/50 EMA + Candle")
+        st_hits = sum(1 for r in filtered_screener_results if r.get("horizon_code") == "SHORT_TERM")
+        st.metric("⚡ শর্ট-টার্ম সুইং", f"{st_hits} টি", "Swing 3-15D")
     with sc_m4:
-        st.metric("🗜️ Preset 3: Squeeze Coils", f"{p3_hits} টি", "BB Squeeze + Vol Contraction")
+        lt_hits = sum(1 for r in filtered_screener_results if r.get("horizon_code") == "LONG_TERM")
+        st.metric("🏛️ লং-টার্ম গ্রোথ", f"{lt_hits} টি", "Hold 1-6M")
 
     st.write("---")
 
     # 5. Interactive Results Table & CSV Export Button
-    if screener_results:
+    if filtered_screener_results:
         display_df = pd.DataFrame([{
             "Rank": f"#{idx+1}",
-            "Ticker": r["Ticker"],
-            "Matched Preset": r["Matched Preset"],
-            "Current Close": r["Current Close (LTP)"],
-            "Change (%)": r["Change (%)"],
-            "Volume (SMA20 Ratio)": f"{r['Volume']} ({r['Volume Ratio']})",
-            "RSI (14)": r["RSI (14)"],
-            "Primary Catalyst & Condition Triggers": r["Primary Catalyst & Condition Triggers"],
-            "Suggested Buy Zone": r["Suggested Buy Zone"],
-            "Stop Loss": r["Stop Loss"],
-            "Verdict": r["Verdict"]
-        } for idx, r in enumerate(screener_results)])
+            "Symbol": r["symbol"],
+            "Company Name": r.get("name", f"{r['symbol']} Ltd"),
+            "Investment Horizon": "⚡ SHORT-TERM (3-15D)" if r.get("horizon_code") == "SHORT_TERM" else "🏛️ LONG-TERM (1-6M)",
+            "LTP (Tk)": f"Tk {r['ltp']:.2f}",
+            "Change (%)": f"{r['pct_change']:+.2f}%",
+            "Breakout Indicators & Triggers": r["breakout_tag"],
+            "Volume (x Avg)": f"{int(r['volume']):,} ({r['vol_ratio']:.2f}x)",
+            "RSI (14)": f"{r['rsi']:.1f}",
+            "Suggested Entry": f"Tk {r['entry_zone']}",
+            "Target 1 (+Gain)": f"Tk {r['target1']:.2f} (+{r['target1_pct']}%)",
+            "Target 2 (+Gain)": f"Tk {r['target2']:.2f} (+{r['target2_pct']}%)",
+            "Stop Loss": f"Tk {r['stop_loss']:.2f} ({r['stop_loss_pct']}%)",
+            "Score": f"{r['score']}/100",
+            "Order Action": r["order_command"]
+        } for idx, r in enumerate(filtered_screener_results)])
 
         col_export, col_count = st.columns([1.5, 3])
         with col_export:
@@ -5905,15 +5904,16 @@ with tab_screener:
             st.download_button(
                 label="📥 Export Screened Results (CSV)",
                 data=csv_export_data,
-                file_name=f"screener_{preset_slug}_results.csv",
+                file_name=f"dse_screener_{preset_slug}_results.csv",
                 mime="text/csv"
             )
         with col_count:
-            st.caption(f"Showing **{len(screener_results)}** qualifying stocks matching the selected active criteria.")
+            st.caption(f"Showing **{len(filtered_screener_results)}** qualifying stocks matching the selected active criteria across DSE.")
 
         st.dataframe(display_df, width="stretch", hide_index=True)
     else:
         st.info("ℹ️ No stocks currently match all the strict active preset and slider threshold criteria. Try adjusting the volume or RSI range slider.")
+
 
 # ----------------- TAB: PATTERNS DETECTED ----------------- #
 
