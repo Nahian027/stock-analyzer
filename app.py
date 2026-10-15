@@ -14,6 +14,13 @@ import re
 import bdshare
 import concurrent.futures
 from concurrent.futures import ThreadPoolExecutor
+import importlib
+import core_engine
+try:
+    importlib.reload(core_engine)
+except Exception:
+    pass
+
 from core_engine import (
     evaluate_ticker,
     calculate_rsi,
@@ -21,6 +28,31 @@ from core_engine import (
     evaluate_stock_breakout_and_horizon,
     screen_entire_market
 )
+
+try:
+    from core_engine import generate_deep_bengali_stock_audit, evaluate_stock_pattern_rules
+except (ImportError, AttributeError):
+    def generate_deep_bengali_stock_audit(sym: str, df: pd.DataFrame, live_quote: dict = None, setup_info: dict = None) -> dict:
+        import core_engine as ce
+        import importlib
+        ce = importlib.reload(ce)
+        if hasattr(ce, 'generate_deep_bengali_stock_audit'):
+            return ce.generate_deep_bengali_stock_audit(sym, df, live_quote, setup_info)
+        return {
+            "symbol": sym, "is_good_sign": False, "is_bearish": True,
+            "verdict_badge": "⚪ পর্যালোচনায় সাময়িক ত্রুটি", "verdict_color": "#64748b",
+            "headline": "পর্যালোচনার জন্য পর্যাপ্ত ডাটা পাওয়া যায়নি।",
+            "pillar1": "তথ্য রিফ্রেশ করুন।", "pillar2": "তথ্য রিফ্রেশ করুন।", "pillar3": "তথ্য রিফ্রেশ করুন।", "pillar4": "তথ্য রিফ্রেশ করুন।",
+            "recent_rows": [], "table_html": "<p>তথ্য রিফ্রেশ করুন</p>", "analysis_html": "<p>তথ্য রিফ্রেশ করুন</p>",
+            "floor_val": 0.0, "floor_pct": 0.0, "target_val": 0.0, "target_pct": 0.0, "score_val": 50, "signal_val": "HOLD"
+        }
+    def evaluate_stock_pattern_rules(selected_stock: str, ltp_sel: float, analyzed_df: pd.DataFrame, detected_chart_patterns: list, stock_setup: dict, stock_analysis: dict) -> dict:
+        import core_engine as ce
+        import importlib
+        ce = importlib.reload(ce)
+        if hasattr(ce, 'evaluate_stock_pattern_rules'):
+            return ce.evaluate_stock_pattern_rules(selected_stock, ltp_sel, analyzed_df, detected_chart_patterns, stock_setup, stock_analysis)
+        return {}
 from volume_agent import evaluate_institutional_entry, get_market_elapsed_minutes
 from stocknow_agent import fetch_ticker_data_stocknow, calculate_technical_indicators
 
@@ -567,7 +599,11 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
         }], index=[pd.Timestamp(get_bangladesh_today())])
 
     analyzed_df = compute_all_indicators(df_h)
-    tech_indicators = calculate_technical_indicators(df_h)
+    # 100% Mathematically authentic indicators and setup evaluation
+    latest_ind = analyzed_df.iloc[-1]
+    vol_20_sma = float(latest_ind.get("Vol_SMA_20", 0))
+    vol_ratio = float(vol_val / (vol_20_sma + 1e-9)) if vol_20_sma > 0 else 1.0
+
     detected_patterns = detect_chart_patterns(analyzed_df)
     candle_triggers = detect_candlestick_triggers(analyzed_df) if len(analyzed_df) >= 3 else []
     if detected_patterns:
@@ -598,6 +634,38 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
     pattern_val = str(setup.get("pattern", primary_pattern))
     rsi_1d_val = float(setup.get("rsi_1d", 50.0))
 
+    # Real, complete technical indicators dict
+    tech_indicators = {
+        "ltp": ltp_val,
+        "sma_20": round(float(latest_ind.get("SMA_20", ltp_val)), 2),
+        "sma_50": round(float(latest_ind.get("SMA_50", ltp_val)), 2),
+        "sma_100": round(float(latest_ind.get("SMA_100", latest_ind.get("SMA_50", ltp_val))), 2),
+        "sma_200": round(float(latest_ind.get("SMA_200", ltp_val)), 2),
+        "ema_9": round(float(latest_ind.get("EMA_9", ltp_val)), 2),
+        "ema_20": round(float(latest_ind.get("EMA_20", setup.get("ema_20", ltp_val))), 2),
+        "ema_50": round(float(latest_ind.get("EMA_50", ltp_val)), 2),
+        "ema_200": round(float(latest_ind.get("EMA_200", ltp_val)), 2),
+        "rsi_14": round(rsi_1d_val, 1),
+        "macd": round(float(latest_ind.get("MACD", 0.0)), 2),
+        "macd_line": round(float(latest_ind.get("MACD", 0.0)), 2),
+        "macd_signal": round(float(latest_ind.get("MACD_Signal", 0.0)), 2),
+        "signal_line": round(float(latest_ind.get("MACD_Signal", 0.0)), 2),
+        "macd_hist": round(float(latest_ind.get("MACD_Hist", 0.0)), 3),
+        "stoch_k": round(float(latest_ind.get("Stoch_K", 50.0)), 1),
+        "stoch_d": round(float(latest_ind.get("Stoch_D", 50.0)), 1),
+        "adx": round(float(latest_ind.get("ADX", 20.0)), 1),
+        "plus_di": round(float(latest_ind.get("Plus_DI", 20.0)), 1),
+        "minus_di": round(float(latest_ind.get("Minus_DI", 20.0)), 1),
+        "atr": round(atr_val, 2),
+        "bb_upper": round(float(latest_ind.get("BB_Upper", ltp_val * 1.05)), 2),
+        "bb_lower": round(float(latest_ind.get("BB_Lower", ltp_val * 0.95)), 2),
+        "bb_width": round(float(latest_ind.get("BB_Width", 0.1)), 3),
+        "vol_20_sma": int(vol_20_sma),
+        "curr_vol": int(vol_val),
+        "vol_ratio": round(vol_ratio, 2),
+        "golden_cross": bool(latest_ind.get("SMA_50", 0) > latest_ind.get("SMA_200", 0)),
+    }
+
     floor_val = float(setup.get("floor", round(ltp_val * 0.98, 2)))
     target1_val = float(setup.get("target", round(ltp_val * 1.05, 2)))
     target2_val = round(target1_val + max(1.2 * atr_val, ltp_val * 0.035), 2)
@@ -613,29 +681,51 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
     target1_pct = round(((target1_val - ltp_val) / (ltp_val + 1e-9)) * 100, 1)
     target2_pct = round(((target2_val - ltp_val) / (ltp_val + 1e-9)) * 100, 1)
 
-    # Explicit Verification of Institutional Buy Criteria:
-    # 1. Resistance Breakout (মার্কেট বা স্টক রেজিস্ট্যান্স ব্রেকআউট নিশ্চিত করেছে)
+    # -------------------------------------------------------------
+    # Professional Quantitative Signal & Setup Classification:
+    # -------------------------------------------------------------
+    next_move_data = setup.get("next_move", {})
+    next_move_dir = next_move_data.get("direction_text", "কনসলিডেশন (Range)")
+
+    is_high_breakout = (len(df_h) >= 20 and ltp_val >= float(df_h['high'].tail(20).iloc[:-1].max())) if len(df_h) >= 20 else False
     is_resistance_breakout = (
-        "Breakout" in pattern_val
-        or "Cup" in pattern_val
-        or "Flag" in pattern_val
-        or ltp_val >= tech_indicators.get("sma_20", ltp_val) * 1.015
-        or ltp_val >= target1_val * 0.985
+        (is_high_breakout or ltp_val >= target1_val * 0.995 or any(p in pattern_val for p in ["Breakout", "Cup", "Flag"]))
+        and pct_val > 0
+        and vol_ratio >= 1.15
+        and score_val >= 60
     )
 
-    # 2. Support Zone Rebound (স্টক তার নিজস্ব সাপোর্ট জোন থেকে রিবাউন্ড করছে)
-    is_support_rebound = (
-        (abs(ltp_val - floor_val) / (ltp_val + 1e-9) <= 0.035)
-        or rsi_1d_val <= 38.0
-        or "Hammer" in pattern_val
-        or "Engulfing" in pattern_val
-        or "Reversal" in pattern_val
-        or "Morning Star" in pattern_val
-        or (rsi_5m_val >= 35.0 and ltp_val <= floor_val + 1.2 * atr_val)
+    is_near_support = (abs(ltp_val - floor_val) / (ltp_val + 1e-9) <= 0.025) or (ltp_val <= floor_val * 1.025 and ltp_val >= floor_val * 0.985)
+    has_bounce_evidence = (
+        (pct_val > 0 or ltp_val >= open_val)
+        or any(p in pattern_val for p in ["Hammer", "Engulfing", "Morning Star", "Piercing", "Reversal", "Double Bottom", "Inverted Hammer"])
+        or (rsi_5m_val >= 42.0 and pct_val >= 0.0)
+    )
+    is_not_dump = not (pct_val < 0 and vol_ratio >= 1.3)
+    is_support_rebound = is_near_support and has_bounce_evidence and is_not_dump and (score_val >= 50)
+
+    is_pullback_bounce = (
+        (ltp_val >= tech_indicators.get("sma_50", 0) or tech_indicators.get("ema_20", 0) >= tech_indicators.get("sma_50", 0))
+        and abs(ltp_val - tech_indicators.get("ema_20", ltp_val)) / (ltp_val + 1e-9) <= 0.018
+        and pct_val >= 0
+        and score_val >= 55
     )
 
-    # Signal and Order Classification
-    if is_resistance_breakout and score_val >= 55:
+    is_testing_support = is_near_support and not has_bounce_evidence
+
+    # Signal and Order Classification with Full Directional Coherence
+    if score_val >= 75:
+        signal_val = "STRONG BUY"
+        order_badge_color = "#16a34a"
+        order_badge_bg = "#f0fdf4"
+        order_border = "#86efac"
+        order_command = "🟢 EXECUTE STRONG BUY (হাই-কনভিকশন)"
+        trigger_tag = "🚀 স্ট্রং প্রাতিষ্ঠানিক বুলিশ (Strong Institutional Buy)"
+        trigger_tag_bg = "#dcfce7"
+        trigger_tag_fg = "#15803d"
+        trigger_tag_border = "#86efac"
+        action_detail = f"শেয়ারটি শীর্ষ প্রাতিষ্ঠানিক টেকনিক্যাল শক্তিতে রয়েছে (স্কোর: {score_val}/100, RSI: {rsi_1d_val:.1f})। সাপোর্ট {floor_val:.2f}-এ স্টপ লস রেখে টার্গেট {target1_val:.2f} এর জন্য বাই পজিশন নিন।"
+    elif is_resistance_breakout:
         signal_val = "BUY — BREAKOUT"
         order_badge_color = "#16a34a"
         order_badge_bg = "#f0fdf4"
@@ -645,40 +735,74 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
         trigger_tag_bg = "#dcfce7"
         trigger_tag_fg = "#15803d"
         trigger_tag_border = "#86efac"
-        action_detail = f"শেয়ারটি রেজিস্ট্যান্স ব্রেকআউট নিশ্চিত করেছে (স্কোর: {score_val}/100, 5M RSI: {rsi_5m_val:.1f})। প্রাতিষ্ঠানিক সাপোর্ট {floor_val:.2f}-এ স্টপ লস রেখে টার্গেট {target1_val:.2f} এর জন্য বাই পজিশন কার্যকর করুন।"
-    elif is_support_rebound and score_val >= 50:
+        action_detail = f"শেয়ারটি ভলিউম সহ রেজিস্ট্যান্স ব্রেকআউট নিশ্চিত করেছে (স্কোর: {score_val}/100, ভলিউম রেশিও: {vol_ratio:.1f}x)। সাপোর্ট {floor_val:.2f}-এ স্টপ লস রেখে টার্গেট {target1_val:.2f} এর জন্য বাই পজিশন কার্যকর করুন।"
+    elif is_support_rebound:
         signal_val = "BUY — SUPPORT REBOUND"
         order_badge_color = "#16a34a"
         order_badge_bg = "#f0fdf4"
         order_border = "#86efac"
-        order_command = "🟢 EXECUTE BUY ORDER (সাপোর্ট বাউন্স)"
+        order_command = "🟢 EXECUTE BUY ORDER (সাপোর্ট বাউন্স নিশ্চিত)"
         trigger_tag = "🎯 সাপোর্ট রিবাউন্ড (Support Rebound)"
         trigger_tag_bg = "#dcfce7"
         trigger_tag_fg = "#15803d"
         trigger_tag_border = "#86efac"
-        action_detail = f"শেয়ারটি নিজস্ব প্রধান সাপোর্ট জোন ({floor_val:.2f}) থেকে রিবাউন্ড নিশ্চিত করছে (স্কোর: {score_val}/100, 5M RSI: {rsi_5m_val:.1f})। সাপোর্ট {floor_val:.2f}-এ স্টপ লস দিয়ে টার্গেট {target1_val:.2f} এর জন্য পজিশন নিন।"
-    elif score_val >= 40:
+        action_detail = f"শেয়ারটি সাপোর্ট জোন ({floor_val:.2f}) থেকে ইতিবাচক রিবাউন্ড নিশ্চিত করেছে (স্কোর: {score_val}/100, 5M RSI: {rsi_5m_val:.1f})। সাপোর্ট {floor_val:.2f}-এ স্টপ লস দিয়ে টার্গেট {target1_val:.2f} এর জন্য পজিশন নিন।"
+    elif is_pullback_bounce:
+        signal_val = "BUY — PULLBACK"
+        order_badge_color = "#16a34a"
+        order_badge_bg = "#f0fdf4"
+        order_border = "#86efac"
+        order_command = "🟢 EXECUTE BUY ORDER (পুলব্যাক বাউন্স)"
+        trigger_tag = "📈 ট্রেন্ড পুলব্যাক রিবাউন্ড (Pullback Bounce)"
+        trigger_tag_bg = "#dcfce7"
+        trigger_tag_fg = "#15803d"
+        trigger_tag_border = "#86efac"
+        action_detail = f"শেয়ারটি চলমান আপট্রেন্ডে ২০ ইএমএ পুলব্যাক থেকে ঘুরে দাঁড়াচ্ছে (স্কোর: {score_val}/100)। স্টপ লস {floor_val:.2f} সহ টার্গেট {target1_val:.2f} এন্ট্রি।"
+    elif score_val >= 60:
+        signal_val = "BUY"
+        order_badge_color = "#16a34a"
+        order_badge_bg = "#f0fdf4"
+        order_border = "#86efac"
+        order_command = "🟢 EXECUTE BUY ORDER (বুলিশ সেটআপ)"
+        trigger_tag = "🟢 বুলিশ টেকনিক্যাল সেটআপ (Bullish Setup)"
+        trigger_tag_bg = "#dcfce7"
+        trigger_tag_fg = "#15803d"
+        trigger_tag_border = "#86efac"
+        action_detail = f"শেয়ারটি সার্বিক ইতিবাচক কারিগরি ইন্ডিকেটরে অবস্থান করছে (স্কোর: {score_val}/100)। টার্গেট {target1_val:.2f} এবং স্টপ লস {floor_val:.2f} সহ পজিশন নেওয়া যেতে পারে।"
+    elif is_testing_support or (score_val >= 45) or ("Bullish" in next_move_dir):
+        # Neutral accumulation / testing support without breakdown
         signal_val = "HOLD / AWAIT SETUP"
         order_badge_color = "#d97706"
         order_badge_bg = "#fefce8"
         order_border = "#fef08a"
-        order_command = "🟡 HOLD / AWAIT SETUP (অপেক্ষা করুন)"
-        trigger_tag = "⚖️ রেঞ্জ কনসলিডেশন (Consolidation)"
+        order_command = "🟡 HOLD / AWAIT SETUP (কনসলিডেশন)"
+        trigger_tag = "⚖️ রেঞ্জ কনসলিডেশন (Consolidation)" if not is_testing_support else "🛡️ সাপোর্ট পরীক্ষা (Testing Support)"
         trigger_tag_bg = "#fefce8"
         trigger_tag_fg = "#a16207"
         trigger_tag_border = "#fef08a"
-        action_detail = f"শেয়ারটি বর্তমানে {floor_val:.2f} (সাপোর্ট) থেকে {target1_val:.2f} (রেজিস্ট্যান্স) রেঞ্জে কনসলিডেশন করছে। সাপোর্ট রিবাউন্ড বা রেজিস্ট্যান্স ব্রেকআউট ছাড়া নতুন বাই এন্ট্রি স্থগিত রাখুন।"
-    else:
+        action_detail = f"শেয়ারটি বর্তমানে {floor_val:.2f} (সাপোর্ট) থেকে {target1_val:.2f} (রেজিস্ট্যান্স) রেঞ্জে অবস্থান করছে (স্কোর: {score_val}/100)। নিশ্চিত রিবাউন্ড বা ব্রেকআউট কনফার্ম হওয়া পর্যন্ত অপেক্ষা করুন।"
+    elif score_val >= 30 and not (ltp_val < floor_val * 0.985):
         signal_val = "SELL / EXIT"
         order_badge_color = "#dc2626"
         order_badge_bg = "#fef2f2"
         order_border = "#fca5a5"
         order_command = "🔴 EXECUTE SELL / EXIT (বিক্রয় / প্রস্থান করুন)"
-        trigger_tag = "🛑 দুর্বল ট্রেন্ড / এক্সিট (Downside Risk)"
+        trigger_tag = "📉 ডাউনট্রেন্ড / এক্সিট (Downside Risk)"
         trigger_tag_bg = "#fee2e2"
         trigger_tag_fg = "#b91c1c"
         trigger_tag_border = "#fca5a5"
-        action_detail = f"শেয়ারটি দুর্বল কারিগরি ট্রেন্ডে অবস্থান করছে (স্কোর: {score_val}/100, 5M RSI: {rsi_5m_val:.1f})। মূলধন সুরক্ষার জন্য বাউন্সে {target1_val:.2f}-এ এক্সিট করুন বা {floor_val:.2f} ব্রেকডাউনে স্টপ লস নিন।"
+        action_detail = f"শেয়ারটি দুর্বল ট্রেন্ড ও বিক্রয় চাপের মধ্যে রয়েছে (স্কোর: {score_val}/100, 5M RSI: {rsi_5m_val:.1f})। মূলধন সুরক্ষার জন্য বাউন্সে {target1_val:.2f}-এ এক্সিট করুন বা {floor_val:.2f} ব্রেকডাউনে স্টপ লস কার্যকর করুন।"
+    else:
+        signal_val = "STRONG SELL"
+        order_badge_color = "#dc2626"
+        order_badge_bg = "#fef2f2"
+        order_border = "#fca5a5"
+        order_command = "🔴 STRONG SELL / STOP LOSS (ব্রেকডাউন প্রস্থান)"
+        trigger_tag = "🛑 প্রধান সাপোর্ট ব্রেকডাউন (Major Breakdown)"
+        trigger_tag_bg = "#fee2e2"
+        trigger_tag_fg = "#b91c1c"
+        trigger_tag_border = "#fca5a5"
+        action_detail = f"শেয়ারটি প্রধান সাপোর্ট ভেঙে ঝুঁকিপূর্ণ ডাউনট্রেন্ডে প্রবেশ করেছে (স্কোর: {score_val}/100)। অবিলম্বে ক্ষতি সীমিত করতে স্টপ লস কার্যকর করুন।"
 
     if "BUY" in signal_val:
         entry_low = round(min(ltp_val, max(floor_val * 1.005, ltp_val - 0.5 * atr_val)), 2)
@@ -1100,8 +1224,13 @@ def get_live_market_feeds():
             raw_sn = res_sn.json()
             feed_status["stocknow_ok"] = True
             feed_status["stocknow_count"] = len(raw_sn)
+            index_codes = {"DSEX", "DSES", "DS30", "DSEGEN", "DSE30", "DSEXINDEX"}
             for code, item in raw_sn.items():
                 sym = str(code).strip().upper()
+                sec_id = item.get("sector_id")
+                # Exclude market indices (sector_id == 23 or in index_codes) and sector aggregates (sec_id is None)
+                if sym in index_codes or sec_id is None or sec_id == 23:
+                    continue
                 ltp = float(item.get("close") or item.get("ltp") or 0.0)
                 ycp = float(item.get("ycp") or ltp)
                 chg = float(item.get("change") or round(ltp - ycp, 2) if (ltp and ycp) else 0.0)
@@ -1132,33 +1261,34 @@ def get_live_market_feeds():
     except Exception:
         pass
 
-    # 2. Fetch from DSE Official Live Feed
-    try:
-        dse_df = bdshare.get_current_trade_data()
-        if dse_df is not None and not dse_df.empty:
-            feed_status["dse_ok"] = True
-            feed_status["dse_count"] = len(dse_df)
-            for _, r in dse_df.iterrows():
-                sym = str(r.get("symbol", "")).strip().upper()
-                ltp = float(r.get("ltp") or r.get("close") or 0.0) if pd.notnull(r.get("ltp")) else 0.0
-                ycp = float(r.get("ycp") or ltp) if pd.notnull(r.get("ycp")) else ltp
-                chg = float(r.get("change") or 0.0) if pd.notnull(r.get("change")) else round(ltp - ycp, 2)
-                pct = round(chg / ycp * 100, 2) if (ycp and ycp > 0) else 0.0
-                high = float(r.get("high") or ltp) if pd.notnull(r.get("high")) else ltp
-                low = float(r.get("low") or ltp) if pd.notnull(r.get("low")) else ltp
-                vol = float(r.get("volume") or 0.0) if pd.notnull(r.get("volume")) else 0.0
-                val_mn = float(r.get("value") or 0.0) if pd.notnull(r.get("value")) else 0.0
-                trades = int(r.get("trade") or 0) if pd.notnull(r.get("trade")) else 0
-                avg_p = round((val_mn * 1_000_000) / vol, 2) if (val_mn > 0 and vol > 0) else ltp
+    # 2. Fetch from DSE Official Live Feed (Fallback only if StockNow primary feed is insufficient)
+    if not feed_status.get("stocknow_ok") or len(stocknow_quotes) < 50:
+        try:
+            dse_df = bdshare.get_current_trade_data()
+            if dse_df is not None and not dse_df.empty:
+                feed_status["dse_ok"] = True
+                feed_status["dse_count"] = len(dse_df)
+                for _, r in dse_df.iterrows():
+                    sym = str(r.get("symbol", "")).strip().upper()
+                    ltp = float(r.get("ltp") or r.get("close") or 0.0) if pd.notnull(r.get("ltp")) else 0.0
+                    ycp = float(r.get("ycp") or ltp) if pd.notnull(r.get("ycp")) else ltp
+                    chg = float(r.get("change") or 0.0) if pd.notnull(r.get("change")) else round(ltp - ycp, 2)
+                    pct = round(chg / ycp * 100, 2) if (ycp and ycp > 0) else 0.0
+                    high = float(r.get("high") or ltp) if pd.notnull(r.get("high")) else ltp
+                    low = float(r.get("low") or ltp) if pd.notnull(r.get("low")) else ltp
+                    vol = float(r.get("volume") or 0.0) if pd.notnull(r.get("volume")) else 0.0
+                    val_mn = float(r.get("value") or 0.0) if pd.notnull(r.get("value")) else 0.0
+                    trades = int(r.get("trade") or 0) if pd.notnull(r.get("trade")) else 0
+                    avg_p = round((val_mn * 1_000_000) / vol, 2) if (val_mn > 0 and vol > 0) else ltp
 
-                dse_quotes[sym] = {
-                    "symbol": sym, "ltp": ltp, "ycp": ycp, "change": chg,
-                    "pct_change": pct, "high": high, "low": low, "volume": vol,
-                    "value_mn": val_mn, "trades": trades, "avg_price": avg_p,
-                    "source": "DSE Official Feed"
-                }
-    except Exception:
-        pass
+                    dse_quotes[sym] = {
+                        "symbol": sym, "ltp": ltp, "ycp": ycp, "change": chg,
+                        "pct_change": pct, "high": high, "low": low, "volume": vol,
+                        "value_mn": val_mn, "trades": trades, "avg_price": avg_p,
+                        "source": "DSE Official Feed"
+                    }
+        except Exception:
+            pass
 
     # Merge unified quotes dictionary
     unified = {}
@@ -1287,14 +1417,19 @@ def get_dse_market_indices(unified_quotes: dict | None = None):
         except Exception:
             pass
 
-    # 4. Live Breadth & Stats aggregation from live stock quotes
+    # 4. Live Breadth & Stats aggregation from genuine live stock quotes
     if unified_quotes:
-        adv = sum(1 for q in unified_quotes.values() if float(q.get("change", 0.0)) > 0)
-        dec = sum(1 for q in unified_quotes.values() if float(q.get("change", 0.0)) < 0)
-        unc = sum(1 for q in unified_quotes.values() if float(q.get("change", 0.0)) == 0 and float(q.get("ltp", 0.0)) > 0)
-        tot_val = sum(float(q.get("value_mn", 0.0)) for q in unified_quotes.values())
-        tot_vol = sum(float(q.get("volume", 0.0)) for q in unified_quotes.values())
-        tot_tr = sum(int(q.get("trades", 0)) for q in unified_quotes.values())
+        index_codes = {"DSEX", "DSES", "DS30", "DSEGEN", "DSE30", "DSEXINDEX"}
+        valid_stocks = [
+            q for s, q in unified_quotes.items()
+            if s not in index_codes and q.get("source") != "Sector Aggregate"
+        ]
+        adv = sum(1 for q in valid_stocks if float(q.get("change", 0.0)) > 0)
+        dec = sum(1 for q in valid_stocks if float(q.get("change", 0.0)) < 0)
+        unc = sum(1 for q in valid_stocks if float(q.get("change", 0.0)) == 0 and float(q.get("ltp", 0.0)) > 0)
+        tot_val = sum(float(q.get("value_mn", 0.0)) for q in valid_stocks)
+        tot_vol = sum(float(q.get("volume", 0.0)) for q in valid_stocks)
+        tot_tr = sum(int(q.get("trades", 0)) for q in valid_stocks)
 
         indices["stats"]["advanced"] = adv
         indices["stats"]["declined"] = dec
@@ -1308,7 +1443,13 @@ def get_dse_market_indices(unified_quotes: dict | None = None):
 # ----------------- AUTHENTIC DSEX SUPPORT & REVERSAL ANALYZER ----------------- #
 
 @st.cache_data(ttl=60)
-def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, declined: int = 0):
+def get_dsex_reversal_analysis(
+    live_dsex_val: float = 0.0,
+    advanced: int = 0,
+    declined: int = 0,
+    turnover_cr: float = 0.0,
+    dsex_change_pct: float = 0.0
+):
     """
     Computes key technical support zones, Fibonacci pullback reversal targets, 
     moving averages, Bollinger lower band, RSI, and pivot levels to determine 
@@ -1386,12 +1527,14 @@ def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, de
     macd_hist_cur = float(macd_hist_s.iloc[-1]) if len(macd_hist_s) > 0 else 0.0
     macd_hist_prev = float(macd_hist_s.iloc[-2]) if len(macd_hist_s) >= 2 else macd_hist_cur
 
-    # RSI (14) & Divergence
+    # RSI (14) & Divergence (Authentic Wilder's Smoothing)
     delta = df['DSEX'].diff()
-    gain = (delta.where(delta > 0, 0)).rolling(14).mean()
-    loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
-    rs = gain / (loss + 1e-9)
-    rsi_series = 100 - (100 / (1 + rs))
+    gain = delta.clip(lower=0.0)
+    loss = (-delta).clip(lower=0.0)
+    avg_gain = gain.ewm(alpha=1/14, min_periods=min(14, len(df)), adjust=False).mean()
+    avg_loss = loss.ewm(alpha=1/14, min_periods=min(14, len(df)), adjust=False).mean()
+    rs = avg_gain / (avg_loss + 1e-9)
+    rsi_series = 100.0 - (100.0 / (1.0 + rs))
     rsi_val = float(rsi_series.iloc[-1]) if not pd.isna(rsi_series.iloc[-1]) else 45.0
 
     # RSI Bullish Divergence detection (Daily chart over last 20 bars)
@@ -1471,9 +1614,10 @@ def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, de
         ("2.0 ATR Volatility Floor", round(C - 2.0 * dsex_atr, 1), "ভলাটিলিটি এক্সপানশন ডিপ ফ্লোর"),
     ]
 
+    min_cand_dist = max(8.0, dsex_atr * 0.30)
     valid_supports = []
     for name, val, desc in pool_supports:
-        if val is not None and not pd.isna(val) and float(val) < (C - 0.5):
+        if val is not None and not pd.isna(val) and float(val) <= (C - min_cand_dist):
             valid_supports.append({"name": name, "val": round(float(val), 1), "desc": desc})
 
     valid_supports.sort(key=lambda x: x["val"], reverse=True)
@@ -1485,7 +1629,7 @@ def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, de
         s1_name = s1_item["name"]
         s1_desc = s1_item["desc"]
     else:
-        s1_val = round(C * 0.990, 1)
+        s1_val = round(C - max(12.0, dsex_atr * 0.5), 1)
         s1_name = "Lower Dynamic Pivot"
         s1_desc = "১ম ডায়নামিক টেকনিক্যাল বাউন্স"
 
@@ -1564,7 +1708,7 @@ def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, de
 
     valid_resistances = []
     for name, val, desc in pool_resistances:
-        if val is not None and not pd.isna(val) and float(val) > (C + 0.5):
+        if val is not None and not pd.isna(val) and float(val) >= (C + min_cand_dist):
             valid_resistances.append({"name": name, "val": round(float(val), 1), "desc": desc})
 
     valid_resistances.sort(key=lambda x: x["val"])
@@ -1576,7 +1720,7 @@ def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, de
         r1_name = r1_item["name"]
         r1_desc = r1_item["desc"]
     else:
-        r1_val = round(C * 1.010, 1)
+        r1_val = round(C + max(12.0, dsex_atr * 0.5), 1)
         r1_name = "20 EMA / Nearest Pivot"
         r1_desc = "১ম রিজেকশন সিলিং ও রেজিস্ট্যান্স"
 
@@ -1660,7 +1804,7 @@ def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, de
     breadth_pct = round((advanced / tot_stocks * 100), 1) if tot_stocks > 0 else 50.0
 
     # 1. Bearish Breakdown / Severe Capital Defense
-    if (breadth_pct <= 35.0 and declined >= 180) or (dsex_now < s2_val and breadth_pct <= 40.0) or (dsex_now < s1_val * 0.990 and declined > advanced):
+    if (breadth_pct <= 35.0 and declined >= 180) or (dsex_now < s2_val and breadth_pct <= 42.0) or (dsex_now < s1_val * 0.990 and declined > advanced * 1.5):
         action_type = "DEFENSIVE"
         action_badge_en = "CAPITAL DEFENSE / STRICT STOP LOSS (মূলধন সুরক্ষা ও এক্সিট)"
         action_badge_bn = "ডিফেন্সিভ মোড / ক্যাশ রাখুন"
@@ -1670,8 +1814,22 @@ def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, de
         action_border = "#fecdd3"
         action_desc = f"মার্কেটে বিক্রেতাদের চাপ প্রবল ({declined}টি শেয়ার পতন)। নতুন কেনাকাটা সম্পূর্ণ স্থগিত রেখে স্টপ লস ({s1_val:,.1f}) কঠোরভাবে অনুসরণ করুন।"
 
-    # 2. Testing Supply Resistance / Profit Taking Caution (Near R1/R2 or Overbought RSI >= 68, unless breadth is super breakout > 75%)
-    elif (pct_to_r1 <= 0.80 and breadth_pct < 75.0) or (rsi_val >= 68.0):
+    # 2. Active Bullish Surge / Breakout Momentum (Strong Advance Breadth >= 60% with turnover or dominant breadth >= 65%)
+    elif ((breadth_pct >= 60.0 and (turnover_cr >= 750.0 or dsex_change_pct >= 0.50))
+          or (breadth_pct >= 65.0 and advanced >= 150)
+          or (dsex_now >= ema20 and breadth_pct >= 55.0 and rsi_val >= 42.0)):
+        action_type = "BUY_MOMENTUM"
+        action_badge_en = "ACTIVE BUY MOMENTUM (বুলিশ বাই মোমেন্টাম সক্রিয়)"
+        action_badge_bn = "বাই মোমেন্টাম সক্রিয়"
+        action_pill_icon = "🚀"
+        action_color = "#15803d"
+        action_bg = "#f0fdf4"
+        action_border = "#86efac"
+        turnover_txt = f"টার্নওভার: {turnover_cr:,.1f} কোটি টাকা, " if turnover_cr > 0 else ""
+        action_desc = f"মার্কেটে শক্তিশালী প্রাতিষ্ঠানিক বাই মোমেন্টাম সক্রিয় ({turnover_txt}ব্রেডথ: {advanced}টি বৃদ্ধি বনাম {declined}টি পতন)। টপ ১৫ কোয়ান্টাম লিডার শেয়ারগুলোতে এন্ট্রি নেওয়ার অনুকূল পরিবেশ। রেজিস্ট্যান্স টার্গেট {r1_val:,.1f}, ট্রেইলিং স্টপ লস {s1_val:,.1f} পয়েন্টে সেট করুন।"
+
+    # 3. Supply Resistance Caution / Profit Taking (Triggered ONLY on overbought exhaustion or rejection at resistance)
+    elif (rsi_val >= 68.0) or (pct_to_r1 <= 0.60 and (breadth_pct < 50.0 or declined > advanced or rsi_val >= 60.0)):
         action_type = "TAKE_PROFIT"
         action_badge_en = "RESISTANCE CAUTION / TAKE PROFIT (রেজিস্ট্যান্সে প্রফিট বুকিং করুন)"
         action_badge_bn = "আংশিক প্রফিট লক"
@@ -1681,19 +1839,8 @@ def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, de
         action_border = "#fca5a5"
         action_desc = f"সূচক প্রধান সাপ্লাই রেজিস্ট্যান্স ({r1_val:,.1f}) এর সন্নিকটে (দূরত্ব মাত্র {pts_to_r1:,.1f} পয়েন্ট)। এই লেভেলে নতুন আগ্রাসী বাই এড়িয়ে শর্ট-টার্ম সুইং ট্রেডে ৫০%-৭০% প্রফিট লক করুন এবং ব্রেকআউটের অপেক্ষা করুন।"
 
-    # 3. Active Bullish Surge / Breakout Momentum (Strong Advance Breadth >= 60% or DSEX > 20 EMA with positive breadth, with upside room)
-    elif (breadth_pct >= 60.0 and advanced >= 150) or (dsex_now >= ema20 and breadth_pct >= 52.0 and rsi_val >= 42.0):
-        action_type = "BUY_MOMENTUM"
-        action_badge_en = "ACTIVE BUY MOMENTUM (বুলিশ বাই মোমেন্টাম সক্রিয়)"
-        action_badge_bn = "বাই মোমেন্টাম সক্রিয়"
-        action_pill_icon = "🚀"
-        action_color = "#15803d"
-        action_bg = "#f0fdf4"
-        action_border = "#86efac"
-        action_desc = f"মার্কেটে শক্তিশালী প্রাতিষ্ঠানিক ক্রেতারা সক্রিয় (মার্কেট ব্রেডথ: {advanced}টি বৃদ্ধি বনাম {declined}টি পতন)। টপ ১৫ কোয়ান্টাম লিডার শেয়ারগুলোতে এন্ট্রি নিন। রেজিস্ট্যান্স টার্গেট {r1_val:,.1f}, ট্রেইলিং স্টপ লস {s1_val:,.1f} পয়েন্টে সেট করুন।"
-
     # 4. Oversold Demand Floor Accumulation (Near S1/S2 Support or RSI <= 38 with positive signs)
-    elif (pct_to_s1 <= 0.80 or rsi_val <= 38.0 or has_bullish_div) and (declined < advanced * 2.5):
+    elif (pct_to_s1 <= 0.80 or rsi_val <= 38.0 or has_bullish_div) and (declined < advanced * 2.0):
         action_type = "BUY_DIP"
         action_badge_en = "VALUE ACCUMULATION ON DIP (সাপোর্ট বাউন্স - ডিপে বাই করুন)"
         action_badge_bn = "ডিপে অ্যাকুমুলেশন"
@@ -1712,7 +1859,7 @@ def get_dsex_reversal_analysis(live_dsex_val: float = 0.0, advanced: int = 0, de
         action_color = "#0284c7"
         action_bg = "#f0f9ff"
         action_border = "#bae6fd"
-        action_desc = f"সূচক {s1_val:,.1f} – {r1_val:,.1f} রেঞ্জে অবস্থান করায় পাইকারি কেনাকাটা না করে কেবল সর্বোচ্চ স্কোরযুক্ত (Score ≥ 75) ও চার্ট ব্রেকআউট সম্পন্ন সেরা স্টকগুলোতে ফোকাস করুন।"
+        action_desc = f"সূচক {s1_val:,.1f} – {r1_val:,.1f} রেঞ্জে অবস্থান করায় পাইকারি কেনাকাটা না করে কেবল সর্বোচ্চ স্কোরযুক্ত (Score ≥ 70) ও চার্ট ব্রেকআউট সম্পন্ন সেরা স্টকগুলোতে ফোকাস করুন।"
 
     # 5. MULTI-FACTOR PROBABILITY ENGINE (P Score Formula, 0–100%)
     if dsex_now > ema20 and ema20 > ema50:
@@ -2161,57 +2308,213 @@ def fetch_authentic_history(symbol: str, days: int = 365) -> pd.DataFrame:
     except Exception:
         pass
 
-    # 2. Secondary Fallback: bdshare historical archive
-    end_date = str(get_bangladesh_today())
-    start_date = str(get_bangladesh_today() - dt.timedelta(days=days))
-
+    # 2. Secondary Fallback: Alternative StockNow Chart Endpoint
     try:
-        df = bdshare.get_historical_data(start_date, end_date, symbol)
-        if df is not None and not df.empty:
-            df.columns = [str(c).lower().strip() for c in df.columns]
-            df.index = pd.to_datetime(df.index, errors='coerce')
-            df.dropna(subset=['close'], inplace=True)
-            for col in ['open', 'high', 'low', 'close', 'volume']:
-                if col in df.columns:
-                    df[col] = pd.to_numeric(df[col], errors='coerce')
-            # Discard non-trading off-days where open, high, or low <= 0
-            df = df[(df['open'] > 0) & (df['high'] > 0) & (df['low'] > 0) & (df['close'] > 0)]
-            df.sort_index(ascending=True, inplace=True)
-            if not df.empty:
-                return df
-    except Exception:
-        pass
-
-    # 3. Tertiary Fallback: DSE official portal day-end table scraper
-    try:
-        url = f"https://www.dsebd.org/day_end_archive.php?startDate={start_date}&endDate={end_date}&inst={symbol}&archive=data"
-        res = requests.get(url, headers=HTTP_HEADERS, verify=False, timeout=12)
-        if res.status_code == 200:
-            soup = BeautifulSoup(res.content, "html.parser")
-            table = soup.find("table", {"class": "shares-table"})
-            if table:
-                rows = []
-                for tr in table.find_all("tr")[1:]:
-                    tds = [td.get_text(strip=True) for td in tr.find_all("td")]
-                    if len(tds) >= 8:
-                        rows.append(tds)
-                if rows:
-                    cols = ["Date", "Trading_Code", "LTP", "High", "Low", "Open", "Close", "YCP", "Trade", "Value", "Volume"]
-                    df = pd.DataFrame(rows, columns=cols[:len(rows[0])])
-                    for c in ['Open', 'High', 'Low', 'Close', 'LTP', 'Volume']:
-                        if c in df.columns:
-                            df[c] = pd.to_numeric(df[c].astype(str).str.replace(',', '').str.replace('--', '0'), errors='coerce')
-                    df['Date'] = pd.to_datetime(df['Date'], errors='coerce')
-                    df.dropna(subset=['Date', 'Close'], inplace=True)
-                    df.sort_values('Date', ascending=True, inplace=True)
-                    df.set_index('Date', inplace=True)
-                    df.rename(columns={'Open': 'open', 'High': 'high', 'Low': 'low', 'Close': 'close', 'Volume': 'volume'}, inplace=True)
+        url_sn2 = f"https://stocknow.com.bd/api/v1/instruments/{sym_query}/history?resolution=D"
+        res_sn2 = requests.get(url_sn2, headers=HTTP_HEADERS, verify=False, timeout=6)
+        if res_sn2.status_code == 200:
+            data = res_sn2.json()
+            if isinstance(data, list) and len(data) >= 6:
+                opens, highs, lows, closes, vols, timestamps = data[0], data[1], data[2], data[3], data[4], data[5]
+                n = len(timestamps)
+                if n > 0:
+                    df = pd.DataFrame({
+                        'open': [float(x) for x in opens[:n]],
+                        'high': [float(x) for x in highs[:n]],
+                        'low': [float(x) for x in lows[:n]],
+                        'close': [float(x) for x in closes[:n]],
+                        'volume': [float(x) for x in vols[:n]],
+                    }, index=pd.to_datetime([int(ts) for ts in timestamps[:n]], unit='s'))
                     df = df[(df['open'] > 0) & (df['high'] > 0) & (df['low'] > 0) & (df['close'] > 0)]
-                    return df
+                    df.sort_index(ascending=True, inplace=True)
+                    if not df.empty and len(df) >= 10:
+                        return df
     except Exception:
         pass
 
     return pd.DataFrame()
+
+# ----------------- DEEP QUANTITATIVE STOCK AUDIT MODAL (HUMAN-LIKE BENGALI TOTAL ANALYSIS) ----------------- #
+
+import textwrap
+
+def render_html_safely(html_content: str):
+    """
+    Renders pure HTML without allowing Streamlit markdown parser
+    to misinterpret indented lines or blank lines as markdown code blocks.
+    """
+    cleaned = textwrap.dedent(html_content).strip()
+    if hasattr(st, "html"):
+        st.html(cleaned)
+    else:
+        st.markdown(cleaned, unsafe_allow_html=True)
+
+@st.dialog("🔍 স্টক অডিট ও টোটাল এনালাইসিস (Total Stock Audit)", width="large")
+def show_deep_stock_audit_modal(sym: str, unified_quotes: dict = None):
+    """
+    Renders an interactive, comprehensive modal dialog for any clicked ticker.
+    Displays:
+    1. Stock Header & Real-time Quote Details
+    2. Recent Sessions Historical Data Table (with colored change and percentages)
+    3. The Inquiry Badge ('💬 এইটা কি ভালো সাইন?')
+    4. Multi-Pillar Quantitative Bengali Analytical Breakdown
+    5. Actionable Execution Levels (Entry, Turnaround Floor, Target, RRR)
+    6. Interactive Candlestick Chart & Volume Subplot
+    """
+    sym = sym.upper().strip()
+    quotes_dict = unified_quotes or {}
+    q = quotes_dict.get(sym, {})
+    meta = get_stock_meta(sym)
+    company_name = q.get("name") or meta.get("name", f"{sym} Limited")
+    cat = q.get("category") or meta.get("category", "A")
+    sec = q.get("sector") or meta.get("sector", "General")
+
+    ltp = float(q.get("ltp", 0.0))
+    chg = float(q.get("change", 0.0))
+    pct = float(q.get("pct_change", 0.0))
+    vol = float(q.get("volume", 0.0))
+    high_val = float(q.get("high", ltp))
+    low_val = float(q.get("low", ltp))
+    avg_val = float(q.get("avg_price", ltp))
+
+    with st.spinner(f"🔄 {sym}-এর সাম্প্রতিক ঐতিহাসিক লেনদেন ডাটা লোড ও বিশ্লেষণ করা হচ্ছে..."):
+        df_hist = fetch_authentic_history(sym, days=60)
+
+    if df_hist.empty:
+        st.warning(f"⚠️ **{sym}**-এর জন্য কোনো ঐতিহাসিক লেনদেন ডাটা পাওয়া যায়নি। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।")
+        if st.button("বন্ধ করুন", key=f"btn_close_empty_{sym}"):
+            st.rerun()
+        return
+
+    # Sync live quote into df_hist
+    if ltp > 0:
+        today_dt = pd.Timestamp(get_bangladesh_today())
+        if today_dt in df_hist.index:
+            df_hist.loc[today_dt, 'close'] = ltp
+            df_hist.loc[today_dt, 'high'] = max(df_hist.loc[today_dt, 'high'], high_val)
+            df_hist.loc[today_dt, 'low'] = min(df_hist.loc[today_dt, 'low'], low_val)
+            df_hist.loc[today_dt, 'volume'] = vol
+        else:
+            new_row = pd.DataFrame([{
+                'open': ltp,
+                'high': high_val or ltp,
+                'low': low_val or ltp,
+                'close': ltp,
+                'volume': vol
+            }], index=[today_dt])
+            df_hist = pd.concat([df_hist, new_row])
+
+    # Get technical setup payload for accurate targets and stops
+    setup_payload = get_unified_stock_analysis_payload(sym, quotes_dict)
+
+    # Generate deep Bengali audit
+    audit = generate_deep_bengali_stock_audit(sym, df_hist, q, setup_payload)
+
+    # 1. Header Banner
+    chg_color = "#16a34a" if chg > 0 else ("#dc2626" if chg < 0 else "#64748b")
+    render_html_safely(f"""<div style="background: #ffffff; border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.04); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+<div>
+<div style="display: flex; align-items: baseline; gap: 8px;">
+<span style="font-size: 24px; font-weight: 900; color: #0f172a;">{sym}</span>
+<span style="font-size: 13px; color: #64748b; font-weight: 600;">{company_name} · [{cat}] · {sec}</span>
+</div>
+<div style="font-size: 16px; font-weight: 800; color: {chg_color}; margin-top: 2px;">
+Tk {ltp:.2f} <span style="font-size: 13px;">({'+' if chg > 0 else ''}{chg:.2f} / {'+' if pct > 0 else ''}{pct:.2f}%)</span>
+<span style="font-size: 11.5px; color: #64748b; font-weight: 600; margin-left: 10px;">দিনসীমা: {low_val:.1f} – {high_val:.1f} • গড়: {avg_val:.1f} • ভলিউম: {int(vol):,}</span>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+<span style="background: {audit['verdict_color']}15; color: {audit['verdict_color']}; border: 1.5px solid {audit['verdict_color']}; padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 800;">
+{audit['verdict_badge']}
+</span>
+<span style="background: #0f172a; color: #ffffff; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 800;">
+স্কোর: {audit['score_val']}/100
+</span>
+</div>
+</div>""")
+
+    # 2. Recent Sessions History Table (as shown in user's screenshot)
+    st.markdown("##### 📅 সাম্প্রতিক কার্যদিবসের লেনদেন ডাটা (Recent Trading Sessions):")
+    render_html_safely(audit["table_html"])
+
+    # 3. Floating / Pill Question Badge (as shown in user's screenshot)
+    render_html_safely("""<div style="display: flex; justify-content: flex-end; margin: 12px 0 12px 0;">
+<div style="background: #1e293b; color: #f8fafc; border: 1px solid #475569; padding: 10px 22px; border-radius: 22px; font-size: 14.5px; font-weight: 700; box-shadow: 0 4px 10px rgba(0,0,0,0.18); display: flex; align-items: center; gap: 8px;">
+<span>💬 এইটা কি ভালো সাইন?</span>
+</div>
+</div>""")
+
+    # 4. Deep Bengali Analytical Breakdown (matching user's screenshot)
+    render_html_safely(audit["analysis_html"])
+
+    # 4b. Live Pattern Trading Rule Evaluation Card (ব্রেকআউট, স্টপ লস ও টার্গেট এক্সিকিউশন)
+    detected_cp = detect_chart_patterns(df_hist) if "detect_chart_patterns" in globals() else []
+    render_stock_pattern_rule_evaluation(
+        sym, ltp, df_hist, detected_cp, setup_payload, setup_payload
+    )
+
+    # 5. Quick Metrics Grid: Entry, Support Floor, Breakout Resistance, Target, RRR/RSI
+    st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
+    m1, m2, m3, m4, m5 = st.columns(5)
+    with m1:
+        st.metric("🎯 এন্ট্রি জোন", f"Tk {setup_payload.get('entry_zone', f'{ltp*0.99:.2f}-{ltp*1.01:.2f}')}")
+    with m2:
+        st.metric("🟢 সাপোর্ট ফ্লোর (SL)", f"Tk {audit['floor_val']:.2f}", f"{audit['floor_pct']:+.1f}%")
+    with m3:
+        res_v = audit.get('res_level', ltp)
+        dist_b = audit.get('dist_to_bo', 0.0)
+        st.metric("⚡ ব্রেকআউট লেভেল", f"Tk {res_v:.2f}", f"{-dist_b:+.1f}%" if dist_b != 0 else "0.0%")
+    with m4:
+        st.metric("🚀 প্রথম লক্ষ্য (T1)", f"Tk {audit['target_val']:.2f}", f"{audit['target_pct']:+.1f}%")
+    with m5:
+        r1 = setup_payload.get('rsi_1d', 50.0)
+        rrr_show = audit.get('rrr_val', 2.0)
+        st.metric("⚖️ RRR / 1D RSI", f"1 : {rrr_show:.1f}", f"RSI: {r1:.1f}")
+
+    # 6. Interactive Plotly Candlestick Chart (Last 30 Days)
+    with st.expander("📊 ইন্টারেক্টিভ ক্যান্ডেলস্টিক চার্ট ও ভলিউম ট্রেন্ড দেখুন (Last 30 Days)", expanded=False):
+        df_hist_30 = df_hist[(df_hist['open'] > 0) & (df_hist['high'] > 0) & (df_hist['low'] > 0) & (df_hist['close'] > 0)]
+        df_hist_30 = df_hist_30.iloc[-30:].copy() if len(df_hist_30) > 30 else df_hist_30.copy()
+        fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.03, row_heights=[0.75, 0.25])
+        fig.add_trace(go.Candlestick(
+            x=df_hist_30.index,
+            open=df_hist_30['open'],
+            high=df_hist_30['high'],
+            low=df_hist_30['low'],
+            close=df_hist_30['close'],
+            name=sym,
+            increasing_line_color="#16a34a",
+            decreasing_line_color="#dc2626"
+        ), row=1, col=1)
+        colors = ['#16a34a' if c >= o else '#dc2626' for c, o in zip(df_hist_30['close'], df_hist_30['open'])]
+        fig.add_trace(go.Bar(
+            x=df_hist_30.index,
+            y=df_hist_30['volume'],
+            name="Volume",
+            marker_color=colors,
+            opacity=0.6
+        ), row=2, col=1)
+        fig.update_layout(
+            height=380,
+            margin=dict(l=10, r=10, t=10, b=10),
+            xaxis_rangeslider_visible=False,
+            template="plotly_white",
+            showlegend=False
+        )
+        try:
+            st.plotly_chart(fig, width="stretch")
+        except Exception:
+            st.plotly_chart(fig, use_container_width=True)
+
+    # Action footer buttons
+    col_btn1, col_btn2 = st.columns([1, 1])
+    with col_btn1:
+        if st.button("🔍 ইনস্পেক্টরে এই শেয়ারটি বিস্তারিত খুলুন", key=f"dlg_open_insp_{sym}", use_container_width=True):
+            st.session_state["selected_inspect_symbol"] = sym
+            st.rerun()
+    with col_btn2:
+        if st.button("❌ বন্ধ করুন (Close Modal)", key=f"dlg_close_{sym}", use_container_width=True):
+            st.rerun()
 
 # ----------------- INTRADAY 5-MINUTE DATA & RSI ENGINE ----------------- #
 
@@ -2478,10 +2781,12 @@ def compute_all_indicators(df: pd.DataFrame) -> pd.DataFrame:
     # 1. TREND INDICATORS
     df["SMA_20"] = close.rolling(window=20, min_periods=5).mean()
     df["SMA_50"] = close.rolling(window=50, min_periods=10).mean()
-    df["SMA_200"] = close.rolling(window=200, min_periods=20).mean()
+    df["SMA_100"] = close.rolling(window=100, min_periods=15).mean().fillna(df["SMA_50"])
+    df["SMA_200"] = close.rolling(window=200, min_periods=20).mean().fillna(df["SMA_100"])
     df["EMA_9"] = close.ewm(span=9, adjust=False).mean()
     df["EMA_20"] = close.ewm(span=20, adjust=False).mean()
     df["EMA_21"] = close.ewm(span=21, adjust=False).mean()
+    df["EMA_50"] = close.ewm(span=50, adjust=False).mean()
     df["EMA_200"] = close.ewm(span=200, adjust=False).mean()
 
     # ADX (14) & Directional Movement
@@ -2763,9 +3068,9 @@ def detect_chart_patterns(df: pd.DataFrame) -> list:
 
 # ----------------- MUST-KNOW CANDLESTICK TRIGGERS DETECTOR ----------------- #
 
-def detect_candlestick_patterns_history(df: pd.DataFrame, max_lookback: int = 60) -> list:
+def detect_candlestick_patterns_history(df: pd.DataFrame, max_lookback: int = 30) -> list:
     """
-    Scans historical 1D daily candles (from StockNow 1D dataset) up to max_lookback periods
+    Scans historical 1D daily candles (from StockNow 1D dataset) up to max_lookback periods (last 30 trading days)
     to identify authentic Japanese candlestick patterns with exact body/wick ratio thresholds
     and multi-bar swing trend context.
     """
@@ -3479,7 +3784,7 @@ def evaluate_stock_signals(df: pd.DataFrame, patterns: list = None, rsi_5m_data:
 
     # Map signals and UI colors consistently (Green for Buy, Red for Sell, Yellow for Hold)
     if "BUY" in sig_raw.upper():
-        action = "BUY"
+        action = sig_raw
         blinker_class = "blink-dot-green"
         color = "#16a34a"
         up_pct = round(((next_target - latest_price) / (latest_price + 1e-9)) * 100, 1)
@@ -3491,7 +3796,7 @@ def evaluate_stock_signals(df: pd.DataFrame, patterns: list = None, rsi_5m_data:
         move_border = "#86efac"
         move_prob = min(94.0, round(65.0 + (final_score - 55) * 0.7, 1))
     elif "SELL" in sig_raw.upper() or "EXIT" in sig_raw.upper() or "BREAKDOWN" in sig_raw.upper() or "AVOID" in sig_raw.upper():
-        action = "SELL"
+        action = sig_raw
         blinker_class = "blink-dot-red"
         color = "#dc2626"
         down_pct = round(((latest_price - turnaround_floor) / (latest_price + 1e-9)) * 100, 1)
@@ -3502,7 +3807,7 @@ def evaluate_stock_signals(df: pd.DataFrame, patterns: list = None, rsi_5m_data:
         move_border = "#fca5a5"
         move_prob = min(94.0, round(65.0 + (40 - final_score) * 0.8, 1))
     else:
-        action = "HOLD"
+        action = "HOLD / AWAIT SETUP" if sig_raw in ["HOLD", "HOLD / AWAIT SETUP"] else sig_raw
         blinker_class = "blink-dot-yellow"
         color = "#d97706"
         move_dir = f"⚖️ কনসোলিডেশন (রেঞ্জ: Tk {turnaround_floor:.1f} – {next_target:.1f})"
@@ -4599,8 +4904,8 @@ def seed_authentic_historical_audits():
                     if atr <= 0:
                         atr = prev_close * 0.025
 
-                    dir_sign = 1 if score > 0 else (-1 if score < 0 else 0)
-                    conviction = min(1.0, abs(score) / 100.0)
+                    dir_sign = 1 if score >= 50 else -1
+                    conviction = min(1.0, abs(score - 50) / 50.0)
                     drift = dir_sign * conviction * (0.35 * atr)
 
                     pred_close = round(max(0.1, prev_close + drift), 2)
@@ -4715,6 +5020,8 @@ def build_accuracy_comparison_chart(df_v: pd.DataFrame, sym: str):
 def build_advanced_chart(df: pd.DataFrame, ticker: str, patterns: list):
     # Ensure all candles strictly have valid non-zero trading values
     df = df[(df['open'] > 0) & (df['high'] > 0) & (df['low'] > 0) & (df['close'] > 0)]
+    # Strictly keep the last 30 trading days for clear, spacious candlestick visibility
+    df = df.iloc[-30:].copy() if len(df) > 30 else df.copy()
 
     fig = make_subplots(
         rows=5, cols=1,
@@ -4789,21 +5096,21 @@ def build_advanced_chart(df: pd.DataFrame, ticker: str, patterns: list):
 
     return fig
 
-# ----------------- DEDICATED PATTERN VISUALIZATION CHART (LAST 60 DAYS) ----------------- #
+# ----------------- DEDICATED PATTERN VISUALIZATION CHART (LAST 30 DAYS) ----------------- #
 
 def build_pattern_chart(df: pd.DataFrame, ticker: str, patterns: list, candle_patterns: list):
     """
     Renders a dedicated 3-panel technical chart with visual pattern overlays strictly showing
-    the last 60 trading days for clear, spacious candle visibility:
-    - Panel 1: Candlesticks (60 Days) + Moving Averages + Bollinger Bands + Pattern Geometries + Candlestick Callouts
+    the last 30 trading days for clear, spacious candle visibility:
+    - Panel 1: Candlesticks (30 Days) + Moving Averages + Bollinger Bands + Pattern Geometries + Candlestick Callouts
     - Panel 2: Trading Volume + 20-Day Volume SMA
     - Panel 3: RSI (14) Momentum Oscillator
     """
     # Clean valid trading rows
     df_valid = df[(df['open'] > 0) & (df['high'] > 0) & (df['low'] > 0) & (df['close'] > 0)].copy()
 
-    # Strictly keep the last 60 trading days for chart rendering
-    df = df_valid.iloc[-60:].copy() if len(df_valid) > 60 else df_valid.copy()
+    # Strictly keep the last 30 trading days for chart rendering
+    df = df_valid.iloc[-30:].copy() if len(df_valid) > 30 else df_valid.copy()
 
     fig = make_subplots(
         rows=3, cols=1,
@@ -4812,7 +5119,7 @@ def build_pattern_chart(df: pd.DataFrame, ticker: str, patterns: list, candle_pa
         row_heights=[0.64, 0.18, 0.18]
     )
 
-    # 1. Main Candlestick Series (Last 60 Days)
+    # 1. Main Candlestick Series (Last 30 Days)
     fig.add_trace(go.Candlestick(
         x=df.index, open=df['open'], high=df['high'],
         low=df['low'], close=df['close'], name='Price'
@@ -4958,6 +5265,118 @@ def build_pattern_chart(df: pd.DataFrame, ticker: str, patterns: list, candle_pa
 
     return fig
 
+# ----------------- LIVE PATTERN TRADING RULES EVALUATION CARD ----------------- #
+
+def render_stock_pattern_rule_evaluation(selected_stock: str, ltp_sel: float, analyzed_df: pd.DataFrame, detected_chart_patterns: list, stock_setup: dict, stock_analysis: dict):
+    try:
+        res = evaluate_stock_pattern_rules(selected_stock, ltp_sel, analyzed_df, detected_chart_patterns, stock_setup, stock_analysis)
+    except Exception:
+        import core_engine as ce
+        import importlib
+        ce = importlib.reload(ce)
+        if hasattr(ce, 'evaluate_stock_pattern_rules'):
+            res = ce.evaluate_stock_pattern_rules(selected_stock, ltp_sel, analyzed_df, detected_chart_patterns, stock_setup, stock_analysis)
+        else:
+            return
+
+    if not res:
+        return
+
+    html_card = res.get("html_card")
+    if not html_card:
+        html_card = f"""<div style="background: #ffffff; border: 1.5px solid #e2e8f0; border-radius: 14px; padding: 18px 20px; margin-top: 14px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
+<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; border-bottom: 1px solid #f1f5f9; padding-bottom: 14px;">
+<div>
+<div style="font-size: 16px; font-weight: 900; color: #0f172a; display: flex; align-items: center; gap: 8px;">
+💡 <span>প্যাটার্ন ট্রেডিং গাইডলাইন অনুযায়ী <b>{selected_stock}</b>-এর বর্তমান মূল্যায়ন (Live Rule Analysis)</span>
+</div>
+<div style="font-size: 12px; color: #64748b; margin-top: 2px;">
+চার্টের ৩টি মূল টেকনিক্যাল নিয়ম (ব্রেকআউট ও ভলিউম, স্টপ লস এবং টার্গেট এক্সিকিউশন) এর ভিত্তিতে তাৎক্ষণিক ট্রেডিং অবস্থা
+</div>
+</div>
+<div>
+<span style="background: {res['exec_bg']}; color: {res['exec_color']}; border: 1.5px solid {res['exec_border']}; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+{res['exec_title']}
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 16px;">
+<div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between;">
+<div>
+<div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+<b style="font-size: 13.5px; color: #1e293b;">১. ব্রেকআউট নিশ্চিতকরণ</b>
+<span style="background: {res['r1_bg']}; color: {res['r1_fg']}; border: 1px solid {res['r1_border']}; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 6px;">
+{res['r1_badge']}
+</span>
+</div>
+<div style="font-size: 11.5px; color: #64748b; line-height: 1.4; margin-bottom: 10px; background: #ffffff; padding: 6px 8px; border-radius: 6px; border-left: 3px solid #3b82f6;">
+📖 <i>গাইডলাইন: বুলিশ প্যাটার্নের ক্ষেত্রে নেকলাইনের উপরে ক্যান্ডেল ক্লোজ এবং গড় ভলিউম (20-Day VMA) এর চেয়ে বেশি ভলিউম থাকলে এন্ট্রি নেওয়া নিশ্চিত ফলপ্রসূ হয়।</i>
+</div>
+<div style="font-size: 12px; color: #334155; line-height: 1.5; margin-bottom: 8px;">
+{res['r1_eval']}
+</div>
+</div>
+<div style="font-size: 11px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 8px; color: #475569; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px;">
+<span>{res['level_label']}: <b>Tk {res['neckline']:.2f}</b></span>
+<span>ভলিউম স্পাইক: <b>{res['vol_ratio']:.2f}x</b></span>
+</div>
+</div>
+<div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between;">
+<div>
+<div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+<b style="font-size: 13.5px; color: #1e293b;">২. স্টপ লস রক্ষণাবেক্ষণ</b>
+<span style="background: {res['r2_bg']}; color: {res['r2_fg']}; border: 1px solid {res['r2_border']}; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 6px;">
+{res['r2_badge']}
+</span>
+</div>
+<div style="font-size: 11.5px; color: #64748b; line-height: 1.4; margin-bottom: 10px; background: #ffffff; padding: 6px 8px; border-radius: 6px; border-left: 3px solid #ef4444;">
+📖 <i>গাইডলাইন: চার্টে চিহ্নিত লাল ড্যাশড লাইন (Stop Loss) এর নিচে প্রাইস নেমে গেলে অবিলম্বে পজিশন ক্লোজ করে মূলধন সুরক্ষিত রাখুন।</i>
+</div>
+<div style="font-size: 12px; color: #334155; line-height: 1.5; margin-bottom: 8px;">
+{res['r2_eval']}
+</div>
+</div>
+<div style="font-size: 11px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 8px; color: #475569; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px;">
+<span>স্টপ লস ফ্লোর: <b>Tk {res['sl_val']:.2f}</b></span>
+<span style="color: {'#15803d' if res['buffer_pct'] >= 2.0 else '#b91c1c'}; font-weight: 700;">বাফার মার্জিন: <b>{res['buffer_pct']:+.1f}%</b></span>
+</div>
+</div>
+<div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between;">
+<div>
+<div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+<b style="font-size: 13.5px; color: #1e293b;">৩. টার্গেট বুকিং</b>
+<span style="background: {res['r3_bg']}; color: {res['r3_fg']}; border: 1px solid {res['r3_border']}; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 6px;">
+{res['r3_badge']}
+</span>
+</div>
+<div style="font-size: 11.5px; color: #64748b; line-height: 1.4; margin-bottom: 10px; background: #ffffff; padding: 6px 8px; border-radius: 6px; border-left: 3px solid #10b981;">
+📖 <i>গাইডলাইন: সবুজ ড্যাশড লাইনে (Target Price) পৌঁছালে ৫০%-৭০% প্রফিট লক করে ট্রেইলিং স্টপ লস ব্যবহার করা শ্রেয়।</i>
+</div>
+<div style="font-size: 12px; color: #334155; line-height: 1.5; margin-bottom: 8px;">
+{res['r3_eval']}
+</div>
+</div>
+<div style="font-size: 11px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 8px; color: #475569; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px;">
+<span>টার্গেট প্রাইস: <b>Tk {res['target_val']:.2f}</b></span>
+<span style="color: #0f766e; font-weight: 700;">টার্গেট ব্যবধান: <b>{res['target_dist_pct']:+.1f}%</b></span>
+</div>
+</div>
+</div>
+<div style="background: {res['exec_bg']}; border: 1.5px solid {res['exec_border']}; border-radius: 10px; padding: 12px 16px; display: flex; align-items: center; gap: 12px;">
+<span style="font-size: 24px;">💡</span>
+<div>
+<div style="font-size: 13px; font-weight: 800; color: {res['exec_color']};">
+এখন করণীয় সিদ্ধান্ত ({selected_stock}-এর জন্য অ্যাকশনেবল পরামর্শ):
+</div>
+<div style="font-size: 12px; color: #334155; margin-top: 2px; line-height: 1.4;">
+{res['exec_action']}
+</div>
+</div>
+</div>
+</div>"""
+    render_html_safely(html_card)
+    return html_card
+
 # ----------------- MAIN APPLICATION VIEW ----------------- #
 
 live_data = get_live_market_feeds()
@@ -4978,7 +5397,9 @@ stats_data = dse_indices["stats"]
 reversal_data = get_dsex_reversal_analysis(
     live_dsex_val=idx_dsex["value"],
     advanced=stats_data.get("advanced", 0),
-    declined=stats_data.get("declined", 0)
+    declined=stats_data.get("declined", 0),
+    turnover_cr=round(stats_data.get("value_mn", 0.0) / 10.0, 1),
+    dsex_change_pct=idx_dsex.get("pct_change", 0.0)
 )
 
 # Move Last Tick status to the sidebar
@@ -5076,12 +5497,18 @@ with tab_portfolio:
         </div>
         """, unsafe_allow_html=True)
     with idx_col4:
-        val_txt = f"Tk {stats_data['value_mn']:,.1f} M" if stats_data['value_mn'] > 0 else "Live Dissemination"
+        val_mn = float(stats_data.get('value_mn', 0.0))
+        val_cr = val_mn / 10.0
+        val_main = f"Tk {val_cr:,.1f} Cr" if val_cr > 0 else "Live Dissemination"
+        sub_mn = f"({val_mn:,.0f} M)" if val_mn > 0 else ""
         adv_txt = f"🟢 {stats_data['advanced']}  🔴 {stats_data['declined']}  ⚪ {stats_data['unchanged']}" if (stats_data['advanced'] + stats_data['declined']) > 0 else "Continuous Stream"
         st.markdown(f"""
         <div class="index-card" style="border-left: 5px solid #0284c7;">
             <div class="index-title">📊 MARKET BREADTH & TURNOVER</div>
-            <div style="font-size: 15px; font-weight: 800; color: #0f172a; margin: 2px 0;">{val_txt}</div>
+            <div style="display: flex; align-items: baseline; gap: 6px; margin: 2px 0;">
+                <span style="font-size: 16px; font-weight: 800; color: #0f172a;">{val_main}</span>
+                <span style="font-size: 11px; font-weight: 600; color: #64748b;">{sub_mn}</span>
+            </div>
             <div style="font-size: 11px; font-weight: 700; color: #475569;">{adv_txt}</div>
         </div>
         """, unsafe_allow_html=True)
@@ -5341,6 +5768,9 @@ Mathematical Ordering: S3 &lt; S2 &lt; S1 &lt; C &lt; R1 &lt; R2 &lt; R3
             card_data = get_unified_stock_analysis_payload(sym, unified_quotes)
             with col:
                 render_mandatory_stock_card(card_data, show_expander=False)
+                if st.button(f"🔍 {sym} টোটাল এনালাইসিস", key=f"btn_card_audit_{sym}", use_container_width=True):
+                    st.session_state["selected_inspect_symbol"] = sym
+                    show_deep_stock_audit_modal(sym, unified_quotes)
 
     st.write("---")
 
@@ -5348,10 +5778,16 @@ Mathematical Ordering: S3 &lt; S2 &lt; S1 &lt; C &lt; R1 &lt; R2 &lt; R3
     st.sidebar.header("🔍 Stock Inspector")
 
     all_available_symbols = sorted(list(unified_quotes.keys())) if unified_quotes else [s["symbol"] for s in WATCHLIST_STOCKS]
-    default_index = all_available_symbols.index("BRACBANK") if "BRACBANK" in all_available_symbols else 0
+    
+    default_sym = st.session_state.get("selected_inspect_symbol") or ("BRACBANK" if "BRACBANK" in all_available_symbols else (all_available_symbols[0] if all_available_symbols else "GP"))
+    default_index = all_available_symbols.index(default_sym) if default_sym in all_available_symbols else 0
 
     selected_symbol = st.sidebar.selectbox("Select Stock to Inspect", all_available_symbols, index=default_index)
+    st.session_state["selected_inspect_symbol"] = selected_symbol
     lookback_days = st.sidebar.slider("Historical Period (Days)", min_value=90, max_value=730, value=365, step=30)
+
+    if st.sidebar.button(f"🔍 {selected_symbol} টোটাল এনালাইসিস পপআপ", key="btn_sb_audit_modal", use_container_width=True):
+        show_deep_stock_audit_modal(selected_symbol, unified_quotes)
 
     quote_sel = unified_quotes.get(selected_symbol, {
         "ltp": 0.0, "change": 0.0, "pct_change": 0.0, "volume": 0.0,
@@ -5392,8 +5828,52 @@ Mathematical Ordering: S3 &lt; S2 &lt; S1 &lt; C &lt; R1 &lt; R2 &lt; R3
         )
         decision = evaluate_stock_signals(df_analyzed, detected_patterns, sel_r5m, symbol=selected_symbol)
 
-        # 1. Summary Metrics & Trade Setup Card
+        # ----------------- HUMAN-LIKE DEEP BENGALI AUDIT BREAKDOWN SECTION ----------------- #
+        insp_setup_payload = get_unified_stock_analysis_payload(selected_symbol, unified_quotes)
+        deep_bengali_audit = generate_deep_bengali_stock_audit(selected_symbol, df_selected, quote_sel, insp_setup_payload)
+
         st.subheader(f"📊 Detailed Technical & Pattern Inspector: {selected_symbol}")
+
+        # Dedicated Deep Analytical Card matching user screenshot
+        audit_card_full = f"""<div style="background: linear-gradient(135deg, #090d16 0%, #1e293b 100%); border: 1.5px solid #334155; border-radius: 12px; padding: 18px 22px; margin-bottom: 20px; color: white; box-shadow: 0 4px 14px rgba(0,0,0,0.25);">
+<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-bottom: 1px dashed #334155; padding-bottom: 12px; margin-bottom: 14px;">
+<div style="display: flex; align-items: center; gap: 10px;">
+<span style="font-size: 26px;">🔬</span>
+<div>
+<div style="font-size: 19px; font-weight: 900; color: #38bdf8;">
+{selected_symbol} — টোটাল টেকনিক্যাল ও ভলিউম এনালাইসিস (Total Deep Stock Audit)
+</div>
+<div style="font-size: 12.5px; color: #94a3b8; font-weight: 600;">
+সাম্প্রতিক সেশনের মূল্য হ্রাস-বৃদ্ধি, ভলিউম অস্বাভাবিকতা, বায়ার-সেলার আধিপত্য ও প্রফেশনাল গাইডেন্স
+</div>
+</div>
+</div>
+<div>
+<span style="background: {deep_bengali_audit['verdict_color']}25; color: {deep_bengali_audit['verdict_color']}; border: 1.5px solid {deep_bengali_audit['verdict_color']}; padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 800;">
+{deep_bengali_audit['verdict_badge']}
+</span>
+</div>
+</div>
+<div style="margin-bottom: 12px;">
+<div style="font-size: 13px; font-weight: 800; color: #94a3b8; margin-bottom: 6px; text-transform: uppercase;">
+📅 সাম্প্রতিক কার্যদিবসের লেনদেন বিশ্লেষণ (Recent Trading Sessions):
+</div>
+{deep_bengali_audit['table_html']}
+</div>
+<div style="display: flex; justify-content: flex-end; margin: 14px 0 14px 0;">
+<div style="background: #1e293b; color: #f8fafc; border: 1px solid #475569; padding: 10px 20px; border-radius: 22px; font-size: 14.5px; font-weight: 700; box-shadow: 0 4px 10px rgba(0,0,0,0.2); display: flex; align-items: center; gap: 8px;">
+<span>💬 এইটা কি ভালো সাইন?</span>
+</div>
+</div>
+{deep_bengali_audit['analysis_html']}
+</div>"""
+        render_html_safely(audit_card_full)
+
+        # Live Pattern Trading Rule Evaluation Card (ব্রেকআউট, স্টপ লস ও টার্গেট এক্সিকিউশন)
+        render_stock_pattern_rule_evaluation(
+            selected_symbol, quote_sel.get("ltp", 0.0), df_analyzed, detected_patterns,
+            insp_setup_payload, insp_setup_payload
+        )
         
         ltp_s = quote_sel['ltp']
         insp_buy_p = decision['target_buying_price']
@@ -5715,6 +6195,9 @@ with tab_agent:
 </div>
 </div>"""
             st.markdown(card_html, unsafe_allow_html=True)
+            if st.button(f"🔍 {sym_name} — টোটাল টেকনিক্যাল ও ভলিউম এনালাইসিস দেখুন (Deep Audit)", key=f"btn_cream_audit_{sym_name}_{idx}", use_container_width=True):
+                st.session_state["selected_inspect_symbol"] = sym_name
+                show_deep_stock_audit_modal(sym_name, unified_quotes)
     else:
         st.info("ℹ️ No items matched the current agent filter. Switch filter to 'All 15 Cream Items'.")
 
@@ -5910,6 +6393,20 @@ with tab_screener:
         with col_count:
             st.caption(f"Showing **{len(filtered_screener_results)}** qualifying stocks matching the selected active criteria across DSE.")
 
+        # Interactive drilldown into any screened ticker
+        sc_col_a, sc_col_b = st.columns([3, 1.3])
+        with sc_col_a:
+            sc_drill_sym = st.selectbox(
+                "🔍 যেকোনো স্ক্রিন্ড শেয়ার নির্বাচন করে টোটাল এনালাইসিস দেখুন:",
+                [r["symbol"] for r in filtered_screener_results],
+                key="sc_drilldown_selector"
+            )
+        with sc_col_b:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            if st.button("🔍 টোটাল এনালাইসিস পপআপ", key="btn_sc_drilldown_audit", use_container_width=True):
+                st.session_state["selected_inspect_symbol"] = sc_drill_sym
+                show_deep_stock_audit_modal(sc_drill_sym, unified_quotes)
+
         st.dataframe(display_df, width="stretch", hide_index=True)
     else:
         st.info("ℹ️ No stocks currently match all the strict active preset and slider threshold criteria. Try adjusting the volume or RSI range slider.")
@@ -6051,7 +6548,7 @@ with tab_patterns:
 
     with ctrl_c1:
         selected_stock = st.selectbox(
-            "🔍 Choose Stock Item to Inspect & Visualize Marked Chart (Last 60 Days):",
+            "🔍 Choose Stock Item to Inspect & Visualize Marked Chart (Last 30 Days):",
             selectable_symbols,
             format_func=format_sym_label,
             index=0
@@ -6074,7 +6571,7 @@ with tab_patterns:
         analyzed_df = stock_analysis["df_indicators"]
         detected_chart_patterns = stock_analysis["patterns"]
         
-        detected_candle_patterns = detect_candlestick_patterns_history(analyzed_df, max_lookback=60)
+        detected_candle_patterns = detect_candlestick_patterns_history(analyzed_df, max_lookback=30)
         latest_triggers = detect_candlestick_triggers(analyzed_df)
 
         # Selected Stock Header & Live Metrics Bar
@@ -6100,6 +6597,10 @@ with tab_patterns:
             </div>
         </div>
         """, unsafe_allow_html=True)
+
+        if st.button(f"🔍 {selected_stock} — টোটাল টেকনিক্যাল ও ভলিউম এনালাইসিস দেখুন (Deep Audit)", key=f"btn_pat_audit_{selected_stock}", use_container_width=True):
+            st.session_state["selected_inspect_symbol"] = selected_stock
+            show_deep_stock_audit_modal(selected_stock, unified_quotes)
 
         # Pattern Cards Grid
         if detected_chart_patterns or latest_triggers:
@@ -6152,7 +6653,7 @@ with tab_patterns:
             st.info(f"ℹ️ **{selected_stock}**-এ বর্তমানে কোনো বৃহৎ রিভার্সাল চার্ট প্যাটার্ন ব্রেকআউট প্রক্রিয়াধীন নেই। প্রাইস ট্রেন্ড ও মুভিং এভারেজ চ্যানেলে অবস্থান করছে। নিচের চার্টে ঐতিহাসিক ক্যান্ডেলস্টিক সংকেতসমূহ সরাসরি মার্ক করা হয়েছে।")
 
         # Marked Interactive Plotly Graph
-        st.markdown(f"##### 📊 {selected_stock} প্যাটার্ন চিহ্নিত ইন্টারেক্টিভ ক্যান্ডেলস্টিক চার্ট (Marked with Patterns, Necklines & Signals):")
+        st.markdown(f"##### 📊 {selected_stock} প্যাটার্ন চিহ্নিত ইন্টারেক্টিভ ক্যান্ডেলস্টিক চার্ট (Marked with Patterns, Necklines & Signals — Last 30 Days):")
         pattern_fig = build_pattern_chart(
             analyzed_df, selected_stock, detected_chart_patterns, detected_candle_patterns
         )
@@ -6161,19 +6662,11 @@ with tab_patterns:
         except Exception:
             st.plotly_chart(pattern_fig, use_container_width=True)
 
-        # Educational & Trade Execution Guide
-        st.markdown(f"""
-        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px 18px; margin-top: 10px;">
-            <div style="font-size: 13.5px; font-weight: 800; color: #1e293b; margin-bottom: 6px;">
-                💡 প্যাটার্ন ভিত্তিক ট্রেডিং গাইডলাইন ও নিয়মাবলী (How to Trade Patterns Effectively):
-            </div>
-            <ul style="font-size: 12px; color: #475569; margin: 0; padding-left: 18px; line-height: 1.6;">
-                <li><b>ব্রেকআউট নিশ্চিতকরণ (Breakout Confirmation):</b> বুলিশ প্যাটার্নের ক্ষেত্রে নেকলাইনের উপরে ক্যান্ডেল ক্লোজ এবং গড় ভলিউম (20-Day VMA) এর চেয়ে বেশি ভলিউম থাকলে এন্ট্রি নেওয়া নিশ্চিত ফলপ্রসূ হয়।</li>
-                <li><b>স্টপ লস রক্ষণাবেক্ষণ (Strict Stop Loss):</b> চার্টে চিহ্নিত লাল ড্যাশড লাইন (Stop Loss) এর নিচে প্রাইস নেমে গেলে অবিলম্বে পজিশন ক্লোজ করে মূলধন সুরক্ষিত রাখুন।</li>
-                <li><b>টার্গেট বুকিং (Target Execution):</b> সবুজ ড্যাশড লাইনে (Target Price) পৌঁছালে ৫০%-৭০% প্রফিট লক করে ট্রেইলিং স্টপ লস ব্যবহার করা শ্রেয়।</li>
-            </ul>
-        </div>
-        """, unsafe_allow_html=True)
+        # Live Pattern Rule Evaluation & Trade Action Engine
+        render_stock_pattern_rule_evaluation(
+            selected_stock, ltp_sel, analyzed_df, detected_chart_patterns,
+            stock_analysis.get("stock_setup", {}), stock_analysis
+        )
 
     # Market-Wide Pattern Scanner Table
     st.write("---")

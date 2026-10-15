@@ -116,7 +116,7 @@ def evaluate_institutional_entry(
         border_color = "#fca5a5"
         command_color = "#991b1b"
 
-    elif (breadth_pct >= 60.0 and (market_turnover_cr >= 800.0 or dsex_change_pct >= 0.50)) or (breadth_pct >= 75.0):
+    elif (breadth_pct >= 60.0 and (market_turnover_cr >= 750.0 or dsex_change_pct >= 0.50)) or (breadth_pct >= 70.0):
         # 2. Strong Bullish Surge / High-Turnover Breakout (BUY)
         decision = "CONFIRMED_EXECUTION"
         command = "BUY NOW"
@@ -133,15 +133,15 @@ def evaluate_institutional_entry(
         border_color = "#86efac"
         command_color = "#15803d"
 
-    elif near_resistance and breadth_pct < 75.0:
-        # 3. Reaching Upper Supply Resistance Cluster (SELL / PROFIT TAKING)
+    elif near_resistance and (breadth_pct < 50.0 or declined > advanced or dsex_change_pct < -0.3):
+        # 3. Reaching Upper Supply Resistance Cluster with exhaustion (SELL / PROFIT TAKING)
         decision = "TAKE_PROFIT"
         command = "HOLD OFF BUYING"
         command_badge = "HOLD OFF BUYING (নতুন ক্রয় স্থগিত)"
         action_badge = "🛑 রেজিস্ট্যান্সে প্রফিট টেকিং — নতুন আগ্রাসী বাই স্থগিত"
         buy_instruction = "🚫 নতুন ক্রয় স্থগিত (রেজিস্ট্যান্স ব্রেকআউট ছাড়া বাই নয়)"
         detail_text = (
-            f"সূচক প্রধান রেজিস্ট্যান্স সিলিং {resistance_level:,.1f}-এর সন্নিকটে অবস্থান করছে। "
+            f"সূচক প্রধান রেজিস্ট্যান্স সিলিং {resistance_level:,.1f}-এর সন্নিকটে অবস্থান করছে এবং বিক্রয় চাপ পরিলক্ষিত হচ্ছে। "
             f"নতুন আগ্রাসী বাই এড়িয়ে শর্ট-টার্ম সুইং ট্রেডে ৫০%-৭০% প্রফিট বুক করে ক্যাপিটাল নিরাপদ রাখুন।"
         )
         confidence = 85

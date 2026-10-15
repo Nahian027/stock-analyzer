@@ -1,0 +1,13 @@
+3053: max_lookback -> def detect_candlestick_patterns_history(df: pd.DataFrame, max_lookback: int = 60) -> list:
+3055: max_lookback -> Scans historical 1D daily candles (from StockNow 1D dataset) up to max_lookback periods
+3063: max_lookback -> sub_df = df.iloc[-max_lookback:] if len(df) > max_lookback else df
+5002: build_advanced_chart -> def build_advanced_chart(df: pd.DataFrame, ticker: str, patterns: list):
+5081: build_pattern_chart -> def build_pattern_chart(df: pd.DataFrame, ticker: str, patterns: list, candle_patterns: list):
+5085: 60 Days -> - Panel 1: Candlesticks (60 Days) + Moving Averages + Bollinger Bands + Pattern Geometries + Candles
+5102: Last 60 Days -> # 1. Main Candlestick Series (Last 60 Days)
+5102: 60 Days -> # 1. Main Candlestick Series (Last 60 Days)
+5817: build_advanced_chart -> chart_fig = build_advanced_chart(df_analyzed, selected_symbol, detected_patterns)
+6413: Last 60 Days -> "🔍 Choose Stock Item to Inspect & Visualize Marked Chart (Last 60 Days):",
+6413: 60 Days -> "🔍 Choose Stock Item to Inspect & Visualize Marked Chart (Last 60 Days):",
+6436: max_lookback -> detected_candle_patterns = detect_candlestick_patterns_history(analyzed_df, max_lookback=60)
+6520: build_pattern_chart -> pattern_fig = build_pattern_chart(
