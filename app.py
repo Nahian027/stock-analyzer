@@ -5495,7 +5495,8 @@ with tab_portfolio:
                         <div style="font-size: 12.5px; font-weight: 900; color: {_c.get('badge_color', '#334155')};">{_c['signal']} &bull; {_c['score']}/100</div>
                         <div style="font-size: 11.5px; color: #334155; font-weight: 600; line-height: 1.6;">
                             Entry: <b>{_c['entry_zone']}</b><br>
-                            Stop: <b>{_c['floor']:,.2f}</b> &bull; Target: <b>{_c['target1']:,.2f}</b>
+                            Stop: <b>{_c['floor']:,.2f}</b> &bull; Target: <b>{_c['target1']:,.2f}</b><br>
+                            Support: <b>{_c['floor']:,.2f}</b> &bull; Resistance: <b>{_c['target1']:,.2f}</b>
                         </div>
                         <div style="font-size: 11px; color: #475569; margin-top: 4px;">{_c.get('trigger_tag', '')}</div>
                     </div>
@@ -5508,7 +5509,7 @@ with tab_portfolio:
             ]
             for _i, _c in enumerate(_top5, 1):
                 _caption_lines.append(
-                    f"{_i}. {_c['symbol']} — {_c['signal']} ({_c['score']}/100) @ Tk {_c['ltp']:,.2f} | Entry {_c['entry_zone']} | Stop {_c['floor']:,.2f} | Target {_c['target1']:,.2f}"
+                    f"{_i}. {_c['symbol']} — {_c['signal']} ({_c['score']}/100) @ Tk {_c['ltp']:,.2f} | Entry {_c['entry_zone']} | Stop {_c['floor']:,.2f} | Target {_c['target1']:,.2f} | Support {_c['floor']:,.2f} | Resistance {_c['target1']:,.2f}"
                 )
             _caption_lines += [
                 "",
