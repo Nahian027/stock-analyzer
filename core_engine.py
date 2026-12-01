@@ -1145,16 +1145,28 @@ def generate_deep_bengali_stock_audit(
         else:
             break
 
-    # Setup targets and floors
+    # Setup targets and floors — SSOT: when a unified payload (setup_info) is
+    # supplied, EVERY displayed trade level comes from it, including Target 2
+    # and the RRR. The old local shortcuts (Target 2 = Target 1 x 1.05 and
+    # RRR = |target_pct / floor_pct|) produced a second, conflicting set of
+    # numbers vs the board card (e.g. board Target 2 Tk 72.32 vs audit 73.40).
     floor_val = float(setup_info.get("floor", round(last_close * 0.97, 2))) if setup_info else round(last_close * 0.97, 2)
     target_val = float(setup_info.get("target", round(last_close * 1.06, 2))) if setup_info else round(last_close * 1.06, 2)
-    target_val2 = round(target_val * 1.05, 2)
+    if setup_info and setup_info.get("target2"):
+        target_val2 = float(setup_info["target2"])
+    else:
+        target_val2 = round(target_val * 1.05, 2)
     score_val = int(setup_info.get("score", 50)) if setup_info else 50
     signal_val = str(setup_info.get("signal", "HOLD")) if setup_info else "HOLD"
     floor_pct = round(((floor_val - last_close) / last_close) * 100.0, 1) if last_close > 0 else -3.0
     target_pct = round(((target_val - last_close) / last_close) * 100.0, 1) if last_close > 0 else 6.0
     target_pct2 = round(((target_val2 - last_close) / last_close) * 100.0, 1) if last_close > 0 else 11.0
-    rrr_val = round(abs(target_pct / floor_pct), 1) if abs(floor_pct) > 0 else 2.0
+    if setup_info and setup_info.get("rrr"):
+        rrr_val = round(float(setup_info["rrr"]), 1)
+    elif setup_info and setup_info.get("rr1"):
+        rrr_val = round(float(setup_info["rr1"]), 1)
+    else:
+        rrr_val = round(abs(target_pct / floor_pct), 1) if abs(floor_pct) > 0 else 2.0
 
     # ------------------ BREAKOUT MATHEMATICAL ENGINE ------------------ #
     recent_high = max(r["high"] for r in recent_rows)
@@ -1246,7 +1258,7 @@ def generate_deep_bengali_stock_audit(
     elif is_breakdown:
         bo_result_text = (
             f"<b>গাণিতিক ব্রেকআউট সিদ্ধান্ত:</b> 🚨 <b>সাপোর্ট ব্রেকডাউন সতর্কতা!</b> "
-            f"প্রাইস সাপোর্ট লেভেল {sup_bn} টাকার নিচে নেমে {close_bn} টাকায় ক্লোজ হয়েছে। ডাউনট্রেন্ড এড়াতে কঠোর স্টপ-লস কার্যকর করা জরুরি।"
+            f"প্রাইস ২০-দিনের রেঞ্জ সাপোর্ট {sup_bn} টাকার নিচে নেমে {close_bn} টাকায় ক্লোজ হয়েছে। ডাউনট্রেন্ড এড়াতে কঠোর স্টপ-লস কার্যকর করা জরুরি।"
         )
     else:
         bo_result_text = (
@@ -1257,7 +1269,7 @@ def generate_deep_bengali_stock_audit(
     pillar1 = (
         f"১. প্রাইস অ্যাকশন ও ব্রেকআউট গাণিতিক বিশ্লেষণ (Price Action & Breakout Math):<br>"
         f"• কনসোলিডেশন রেঞ্জ: সর্বনিম্ন {sup_bn} টাকা – সর্বোচ্চ {res_bn} টাকা (রেঞ্জ বিস্তার: {spread_bn} টাকা বা {spread_pct_bn})।<br>"
-        f"• ব্রেকআউট থ্রেশহোল্ড (Key Resistance): <b>{res_bn} টাকা</b> | সাপোর্ট লেভেল: <b>{sup_bn} টাকা</b>।<br>"
+        f"• ব্রেকআউট থ্রেশহোল্ড (২০-দিনের রেঞ্জ রেজিস্ট্যান্স): <b>{res_bn} টাকা</b> | ২০-দিনের রেঞ্জ সাপোর্ট (Deep Range Support): <b>{sup_bn} টাকা</b> — এগুলো ২০-দিনের রেঞ্জ লেভেল; ট্রেড-প্ল্যানের স্টপ-লস ও টার্গেটের জন্য নিচের ৪নং অংশের একীভূত লেভেল দেখুন।<br>"
         f"• বর্তমান দাম ও অবস্থান: {last_date_full} তারিখে ক্লোজিং হয়েছে <b>{close_bn} টাকায়</b> (রেজিস্ট্যান্স থেকে {dist_bo_bn} নিচে)।<br>"
         f"• {bo_result_text}"
     )
@@ -1322,9 +1334,14 @@ def generate_deep_bengali_stock_audit(
         )
 
     # ------------------ PILLAR 4: SYSTEMATIC TRADE SETUP & RRR ------------------ #
-    entry_low = round(last_close * 0.99, 2)
-    entry_high = round(last_close * 1.01, 2)
-    entry_bn = f"{to_bn_num(f'{entry_low:.2f}')} – {to_bn_num(f'{entry_high:.2f}')}"
+    # Entry zone also comes from the unified payload when supplied (its own
+    # +/-1% shortcut here disagreed with the payload's ATR-based entry zone).
+    if setup_info and setup_info.get("entry_zone"):
+        entry_bn = to_bn_num(str(setup_info["entry_zone"]))
+    else:
+        entry_low = round(last_close * 0.99, 2)
+        entry_high = round(last_close * 1.01, 2)
+        entry_bn = f"{to_bn_num(f'{entry_low:.2f}')} – {to_bn_num(f'{entry_high:.2f}')}"
     floor_bn = to_bn_num(f"{floor_val:.2f}")
     target_bn = to_bn_num(f"{target_val:.2f}")
     target2_bn = to_bn_num(f"{target_val2:.2f}")
@@ -1518,10 +1535,19 @@ def evaluate_stock_pattern_rules(selected_stock: str, ltp_sel: float, analyzed_d
         r1_bg = "#f1f5f9"; r1_fg = "#475569"; r1_border = "#cbd5e1"
         r1_eval = f"প্রাইস (Tk {ltp:.2f}) বর্তমানে {level_label} (Tk {neckline:.2f}) এর নিচে কনসোলিডেশন রেঞ্জে অবস্থান করছে (দূরত্ব {dist_to_neckline:.2f}%)। নতুন কেনাকাটার পূর্বে কি-লেভেল ব্রেকআউটের অপেক্ষা করা নিরাপদ।"
 
-    # Rule 2: Strict Stop Loss
-    sl_val = float(best_cp.get('stop_loss', 0.0))
+    # Rule 2: Strict Stop Loss — SSOT: the trade-plan stop is the unified
+    # floor (unified payload / evaluate_ticker setup). A detected pattern's
+    # own stop_loss is a pattern-invalidation level, NOT the plan stop; using
+    # it here made this card disagree with the board card for the same stock
+    # (e.g. rule card Tk 65.58 vs board Stop Tk 67.90). The pattern stop is
+    # only a last-resort fallback when no unified floor exists at all.
+    sl_val = float(stock_setup.get('floor', 0.0) or 0.0)
     if sl_val <= 0:
-        sl_val = float(stock_setup.get('floor', stock_analysis.get('stop_loss', ltp * 0.95)))
+        sl_val = float(stock_analysis.get('floor', 0.0) or 0.0)
+    if sl_val <= 0:
+        sl_val = float(best_cp.get('stop_loss', 0.0))
+    if sl_val <= 0:
+        sl_val = float(stock_analysis.get('stop_loss', ltp * 0.95))
     sl_val = round(sl_val, 2)
     buffer_pct = ((ltp - sl_val) / ltp) * 100 if ltp > 0 else 0.0
 
@@ -1538,10 +1564,16 @@ def evaluate_stock_pattern_rules(selected_stock: str, ltp_sel: float, analyzed_d
         r2_bg = "#dcfce7"; r2_fg = "#15803d"; r2_border = "#86efac"
         r2_eval = f"স্টপ লস (Tk {sl_val:.2f}) থেকে প্রাইস {buffer_pct:+.1f}% উঁচুতে সম্পূর্ণ নিরাপদ অবস্থানে ট্রেড হচ্ছে। মূলধনের ঝুঁকি বর্তমানে নিয়ন্ত্রণে রয়েছে।"
 
-    # Rule 3: Target Execution & Profit Booking
-    target_val = float(best_cp.get('target', 0.0))
+    # Rule 3: Target Execution & Profit Booking — SSOT: same precedence as
+    # Rule 2. The unified Target 1 wins; the pattern's measured-move target
+    # (shown, distinctly labelled, in the pattern card) is only a fallback.
+    target_val = float(stock_setup.get('target', 0.0) or 0.0)
     if target_val <= 0:
-        target_val = float(stock_setup.get('target', stock_analysis.get('target_price', ltp * 1.08)))
+        target_val = float(stock_analysis.get('target_price', 0.0) or 0.0)
+    if target_val <= 0:
+        target_val = float(best_cp.get('target', 0.0))
+    if target_val <= 0:
+        target_val = ltp * 1.08
     target_val = round(target_val, 2)
     target_dist_pct = ((target_val - ltp) / ltp) * 100 if ltp > 0 else 0.0
 

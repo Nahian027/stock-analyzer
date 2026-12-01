@@ -2615,7 +2615,7 @@ Tk {ltp:.2f} <span style="font-size: 13px;">({'+' if chg > 0 else ''}{chg:.2f} /
     with m3:
         res_v = audit.get('res_level', ltp)
         dist_b = audit.get('dist_to_bo', 0.0)
-        st.metric("⚡ ব্রেকআউট লেভেল", f"Tk {res_v:.2f}", f"{-dist_b:+.1f}%" if dist_b != 0 else "0.0%")
+        st.metric("⚡ ব্রেকআউট লেভেল (২০D রেঞ্জ)", f"Tk {res_v:.2f}", f"{-dist_b:+.1f}%" if dist_b != 0 else "0.0%")
     with m4:
         st.metric("🚀 প্রথম লক্ষ্য (T1)", f"Tk {audit['target_val']:.2f}", f"{audit['target_pct']:+.1f}%")
     with m5:
@@ -5309,7 +5309,7 @@ def build_pattern_chart(df: pd.DataFrame, ticker: str, patterns: list, candle_pa
             fig.add_hline(
                 y=p["target"], line_dash="dot",
                 line_color="#059669", line_width=1.5,
-                annotation_text=f"🎯 Target: Tk {p['target']:.1f}",
+                annotation_text=f"🎯 Pattern Target: Tk {p['target']:.1f}",
                 annotation_position="bottom right",
                 annotation_font=dict(size=10.5, color="#059669"),
                 row=1, col=1
@@ -5320,7 +5320,7 @@ def build_pattern_chart(df: pd.DataFrame, ticker: str, patterns: list, candle_pa
             fig.add_hline(
                 y=p["stop_loss"], line_dash="dot",
                 line_color="#dc2626", line_width=1.5,
-                annotation_text=f"🛡️ Stop Loss: Tk {p['stop_loss']:.1f}",
+                annotation_text=f"🛡️ Pattern Stop: Tk {p['stop_loss']:.1f}",
                 annotation_position="top left",
                 annotation_font=dict(size=10.5, color="#dc2626"),
                 row=1, col=1
@@ -6097,8 +6097,13 @@ Mathematical Ordering: S3 &lt; S2 &lt; S1 &lt; C &lt; R1 &lt; R2 &lt; R3
         )
         
         ltp_s = quote_sel['ltp']
-        insp_buy_p = decision['target_buying_price']
-        insp_sell_p = decision['target_selling_price']
+        # SSOT binding: the inspector's displayed floor / peak target come from
+        # the unified payload (same values as the board card), not from the
+        # separate evaluate_stock_signals run, whose lookback window can differ.
+        # 'resistance' is the payload's structural (pre-swap) Target 1, which is
+        # what the "Highest Peak Target" metric means even on SELL payloads.
+        insp_buy_p = float(insp_setup_payload.get('floor', decision['target_buying_price']))
+        insp_sell_p = float(insp_setup_payload.get('resistance', insp_setup_payload.get('target1', decision['target_selling_price'])))
         insp_down_pct = round(((ltp_s - insp_buy_p) / ltp_s) * 100, 1) if ltp_s > 0 and insp_buy_p < ltp_s else 0.0
         insp_up_pct = round(((insp_sell_p - ltp_s) / ltp_s) * 100, 1) if ltp_s > 0 and insp_sell_p > ltp_s else 0.0
 
@@ -6168,7 +6173,7 @@ Mathematical Ordering: S3 &lt; S2 &lt; S1 &lt; C &lt; R1 &lt; R2 &lt; R3
                 with pat_cols[p_idx]:
                     badge_bg = "#dcfce7" if pat["bias"] == "Bullish" else ("#fee2e2" if pat["bias"] == "Bearish" else "#fef9c3")
                     badge_fg = "#15803d" if pat["bias"] == "Bullish" else ("#b91c1c" if pat["bias"] == "Bearish" else "#a16207")
-                    pat_html = f"""<div style="background: {badge_bg}; border: 1px solid {badge_fg}44; padding: 12px; border-radius: 8px;"><strong style="color: {badge_fg}; font-size: 15px;">📐 {pat['name']}</strong> ({pat['type']})<br><span style="font-size: 12px; color: #334155;"><b>Status:</b> {pat['status']} (Confidence: {pat['confidence']}%)</span><br><span style="font-size: 12px; color: #334155;"><b>Neckline:</b> Tk {pat['neckline']} | <b>Target:</b> Tk {pat['target']} | <b>Stop Loss:</b> Tk {pat['stop_loss']}</span><br><p style="font-size: 11px; color: #475569; margin-top: 4px; margin-bottom: 0;">{pat['description']}</p></div>"""
+                    pat_html = f"""<div style="background: {badge_bg}; border: 1px solid {badge_fg}44; padding: 12px; border-radius: 8px;"><strong style="color: {badge_fg}; font-size: 15px;">📐 {pat['name']}</strong> ({pat['type']})<br><span style="font-size: 12px; color: #334155;"><b>Status:</b> {pat['status']} (Confidence: {pat['confidence']}%)</span><br><span style="font-size: 12px; color: #334155;"><b>Pattern Neckline:</b> Tk {pat['neckline']} | <b>Pattern Target (Measured Move):</b> Tk {pat['target']} | <b>Pattern Stop:</b> Tk {pat['stop_loss']}</span><br><p style="font-size: 11px; color: #475569; margin-top: 4px; margin-bottom: 0;">{pat['description']}</p></div>"""
                     st.markdown(pat_html, unsafe_allow_html=True)
         else:
             st.info("ℹ️ **Chart Pattern Scanner:** No major multi-week geometric pattern breakout currently forming. Signals are actively guided by momentum and trend oscillators.")
@@ -6849,8 +6854,8 @@ with tab_patterns:
                         </div>
                         <div style="display: flex; justify-content: space-between; background: #f8fafc; padding: 6px 10px; border-radius: 6px; font-size: 11.5px;">
                             <span>নেকলাইন: <b>Tk {cp.get('neckline', 0):.1f}</b></span>
-                            <span style="color: #15803d;">টার্গেট: <b>Tk {cp.get('target', 0):.1f}</b></span>
-                            <span style="color: #b91c1c;">স্টপ লস: <b>Tk {cp.get('stop_loss', 0):.1f}</b></span>
+                            <span style="color: #15803d;">প্যাটার্ন টার্গেট: <b>Tk {cp.get('target', 0):.1f}</b></span>
+                            <span style="color: #b91c1c;">প্যাটার্ন স্টপ: <b>Tk {cp.get('stop_loss', 0):.1f}</b></span>
                         </div>
                     </div>
                     """, unsafe_allow_html=True)
