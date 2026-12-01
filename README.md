@@ -35,10 +35,14 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-## Commercial use
+## Commercial use — free for users, earns by views
 
-See [COMMERCIAL.md](COMMERCIAL.md) for the product tiers, pricing model and
-go-to-market plan (Free / Pro / Pro+ for the Bangladesh retail market).
+This product charges users **nothing**: no tiers, no subscriptions, no
+paywall. Revenue comes from views — shareable 1080×1080 signal cards and
+daily top-signals posts published to Facebook, YouTube and TikTok, then
+platform monetisation and, once traffic grows, ads and sponsorships.
+No payment/merchant account is needed. See [COMMERCIAL.md](COMMERCIAL.md)
+for the full views-based monetisation and content plan.
 
 ## Accuracy & honesty notes
 
