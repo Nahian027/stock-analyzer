@@ -1136,6 +1136,18 @@ def render_mandatory_stock_card(c: dict, show_expander: bool = True):
         f'</div>'
     )
 
+    # Clearly labelled Support / Resistance line (same payload values the
+    # Top-5 section uses: floor = Support, structural resistance = Resistance;
+    # 'resistance' is the pre-swap structural level, so it stays correct even
+    # on SELL cards whose Target fields carry downside levels).
+    _res_val = float(c.get("resistance", target1_val))
+    sr_line_html = (
+        f'<div style="display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 4px 8px; margin: 0 0 6px 0; font-size: 11px;">'
+        f'<span style="color: #15803d; font-weight: 800;">🟢 Support: Tk {floor_val:.2f}</span>'
+        f'<span style="color: #b91c1c; font-weight: 800;">🔴 Resistance: Tk {_res_val:.2f}</span>'
+        f'</div>'
+    )
+
     trigger_tag_str = c.get("trigger_tag", "")
     trigger_badge_html = ""
     if trigger_tag_str:
@@ -1162,6 +1174,7 @@ def render_mandatory_stock_card(c: dict, show_expander: bool = True):
         f'<div style="display: flex; justify-content: space-between; align-items: center;"><span style="color: #475569; font-weight: 700; font-size: 10px;" title="পতন হলে সর্বনিম্ন যেখান থেকে ঘুরে দাঁড়াবে">🟢 <b>Turnaround Floor:</b></span><strong style="color: #00875A; font-size: 11px; font-weight: 800;">Tk {floor_val:.2f} <span style="font-size: 9.5px; font-weight: 700; color: #00875A;">({floor_pct:+.1f}%)</span></strong></div>'
         f'</div>'
         f'{action_matrix_html}'
+        f'{sr_line_html}'
         f'<div class="card-verdict-box" style="background-color: {sig_color}10; border: 1.5px solid {sig_color};">'
         f'<div style="font-size: 9.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.6px; line-height: 1;">ACTION VERDICT</div>'
         f'<div style="display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 2px;">'
