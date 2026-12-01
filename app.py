@@ -548,6 +548,99 @@ def classify_technical_setup_badge(setup: dict, tech: dict, pattern_name: str, r
     # If no authentic chart or candlestick pattern is detected, return None (clean card without synthetic placeholder)
     return None
 
+# ----------------- VERDICT / PATTERN / TARGET CONSISTENCY LAYER -----------------
+# Single finalisation point for every displayed verdict. The board badge shows
+# the FIRST detected pattern (chart pattern -> candlestick trigger -> core
+# candlestick pattern, same priority as classify_technical_setup_badge), while
+# the verdict chain historically never consulted that pattern's direction —
+# which is how a stock could show "DOUBLE TOP (M-PATTERN)" over a BUY verdict,
+# or "+6.0%" upside targets under a SELL / EXIT verdict. These pure helpers
+# (no Streamlit / network deps) are applied once, where the payload finalises
+# signal + targets, so board cards, Top-5 cards and captions all inherit the
+# same consistent values from the single payload.
+
+BEARISH_REVERSAL_PATTERN_KEYS = [
+    "double top", "rising wedge", "bearish flag", "descending triangle",
+    "head and shoulders", "bearish engulfing", "shooting star", "evening star",
+    "dark cloud", "three black crows", "gravestone doji", "tweezer top",
+    "hanging man",
+]
+
+def _pattern_bias_of(name, bias_hint="") -> str:
+    """Classify one pattern name (+ optional detector bias hint) by direction."""
+    n = str(name or "").strip().lower()
+    b = str(bias_hint or "").strip().lower()
+    if "bearish" in b or any(k in n for k in BEARISH_REVERSAL_PATTERN_KEYS):
+        return "Bearish"
+    if "bullish" in b or "bullish" in n:
+        return "Bullish"
+    return "Neutral"
+
+def get_displayed_pattern_bias(detected_patterns=None, candle_triggers=None,
+                               core_pattern="", core_pattern_bias=""):
+    """
+    Return (name, bias) of the pattern the card badge actually displays, using
+    the badge classifier's own priority: chart patterns first, then candlestick
+    triggers, then the core engine's candlestick pattern.
+    """
+    _empty = ("", "no clear pattern", "no distinct pattern", "none", "n/a")
+    if detected_patterns:
+        p = detected_patterns[0] or {}
+        name = str(p.get("name", "")).strip()
+        if name and name.lower() not in _empty:
+            return name, _pattern_bias_of(name, p.get("bias", p.get("type", "")))
+    if candle_triggers:
+        c0 = candle_triggers[0] or {}
+        name = str(c0.get("pattern", c0.get("name", ""))).strip()
+        if name and name.lower() not in _empty:
+            return name, _pattern_bias_of(name, c0.get("bias", c0.get("type", "")))
+    name = str(core_pattern or "").strip()
+    if name and name.lower() not in _empty:
+        return name, _pattern_bias_of(name, core_pattern_bias)
+    return "", "Neutral"
+
+def apply_verdict_target_consistency(signal_val, displayed_bias, ltp,
+                                     floor_v, target1_v, target2_v) -> dict:
+    """
+    Final consistency rules applied to every payload before it is returned:
+    1. A displayed BEARISH reversal pattern caps any BUY-side verdict at
+       HOLD / AWAIT SETUP (no silent override — the card must not claim both).
+    2. Targets follow the verdict direction: for SELL / EXIT verdicts the two
+       target fields become the downside levels already used by the app's own
+       sell setup (floor x 0.98 / floor x 0.95) with negative % labels; for
+       BUY / HOLD verdicts the upside structural targets are kept unchanged.
+    Returns the final signal, target values, recomputed % labels and flags.
+    """
+    sig = str(signal_val or "HOLD")
+    ltp = float(ltp or 0.0)
+    t1, t2 = float(target1_v or 0.0), float(target2_v or 0.0)
+
+    pattern_capped = False
+    if displayed_bias == "Bearish" and "BUY" in sig:
+        sig = "HOLD / AWAIT SETUP"
+        pattern_capped = True
+
+    targets_downside = False
+    if ("SELL" in sig or "EXIT" in sig) and ltp > 0 and float(floor_v or 0.0) > 0:
+        dt1 = round(float(floor_v) * 0.98, 2)
+        dt2 = round(float(floor_v) * 0.95, 2)
+        if 0 < dt2 < dt1 < ltp:
+            t1, t2 = dt1, dt2
+            targets_downside = True
+
+    def _pct(v):
+        return round(((v - ltp) / (ltp + 1e-9)) * 100, 1) if ltp > 0 else 0.0
+
+    return {
+        "signal": sig,
+        "pattern_capped": pattern_capped,
+        "targets_downside": targets_downside,
+        "target1": t1,
+        "target2": t2,
+        "target1_pct": _pct(t1),
+        "target2_pct": _pct(t2),
+    }
+
 @st.cache_data(ttl=60)
 def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> dict:
     """
@@ -804,6 +897,39 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
         trigger_tag_border = "#fca5a5"
         action_detail = f"শেয়ারটি প্রধান সাপোর্ট ভেঙে ঝুঁকিপূর্ণ ডাউনট্রেন্ডে প্রবেশ করেছে (স্কোর: {score_val}/100)। অবিলম্বে ক্ষতি সীমিত করতে স্টপ লস কার্যকর করুন।"
 
+    # -------------------------------------------------------------
+    # CONSISTENCY LAYER (single finalisation point): the displayed
+    # pattern's direction and the verdict must agree, and targets
+    # must follow the verdict direction. See the helpers above
+    # get_unified_stock_analysis_payload for the exact rules.
+    # -------------------------------------------------------------
+    _disp_pattern_name, _disp_pattern_bias = get_displayed_pattern_bias(
+        detected_patterns=detected_patterns,
+        candle_triggers=candle_triggers,
+        core_pattern=pattern_val,
+        core_pattern_bias=str(setup.get("pattern_bias", "")),
+    )
+    _resistance_val = target1_val  # structural resistance BEFORE any downside swap
+    _cons = apply_verdict_target_consistency(
+        signal_val, _disp_pattern_bias, ltp_val, floor_val, target1_val, target2_val
+    )
+    if _cons["pattern_capped"]:
+        signal_val = _cons["signal"]
+        order_badge_color = "#d97706"
+        order_badge_bg = "#fefce8"
+        order_border = "#fef08a"
+        order_command = "🟡 HOLD / AWAIT SETUP (প্যাটার্ন সতর্কতা)"
+        trigger_tag = f"⚠️ বিয়ারিশ প্যাটার্ন: {_disp_pattern_name} — বাই রায় স্থগিত"
+        trigger_tag_bg = "#fef2f2"
+        trigger_tag_fg = "#b91c1c"
+        trigger_tag_border = "#fca5a5"
+        action_detail = f"শেয়ারটিতে বিয়ারিশ রিভার্সাল প্যাটার্ন ({_disp_pattern_name}) সক্রিয় থাকায় স্কোর {score_val}/100 হলেও বাই রায় স্থগিত রাখা হয়েছে। প্যাটার্নের নেকলাইন/সাপোর্ট {floor_val:.2f} ধরে রাখা বা রেজিস্ট্যান্স {target1_val:.2f} ব্রেকআউট নিশ্চিত না হওয়া পর্যন্ত নতুন বাই পজিশন নয়।"
+    if _cons["targets_downside"]:
+        target1_val = _cons["target1"]
+        target2_val = _cons["target2"]
+        target1_pct = _cons["target1_pct"]
+        target2_pct = _cons["target2_pct"]
+
     if "BUY" in signal_val:
         entry_low = round(min(ltp_val, max(floor_val * 1.005, ltp_val - 0.5 * atr_val)), 2)
         entry_high = round(max(ltp_val, ltp_val + 0.3 * atr_val), 2)
@@ -871,6 +997,7 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
         "trigger_tag_fg": trigger_tag_fg,
         "trigger_tag_border": trigger_tag_border,
         "floor": floor_val,
+        "resistance": _resistance_val,
         "target": target1_val,
         "target1": target1_val,
         "target2": target2_val,
@@ -886,6 +1013,10 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
         "entry_confirm": entry_confirm,
         "downside_target": round(floor_val * 0.98, 2),
         "downside_target2": round(floor_val * 0.95, 2),
+        "targets_downside": bool(_cons["targets_downside"]),
+        "pattern_capped": bool(_cons["pattern_capped"]),
+        "displayed_pattern": _disp_pattern_name,
+        "displayed_pattern_bias": _disp_pattern_bias,
         "move_txt": move_txt,
         "move_col": move_col,
         "badge_color": order_badge_color,
@@ -988,12 +1119,20 @@ def render_mandatory_stock_card(c: dict, show_expander: bool = True):
     header_right_badges = f'<div style="display: flex; flex-direction: column; gap: 3px; align-items: flex-end; flex-shrink: 0; margin-top: 1px;">{r1d_badge_html}{r5m_badge_html}</div>'
 
     # Actionable Parameters Mini-Grid (Entry Zone, Stop Loss, Target 1, Target 2)
+    # For SELL / EXIT verdicts the payload's target fields carry DOWNSIDE levels
+    # (targets_downside=True): label and colour them as downside targets so a
+    # viewer can never read them as upside gains under a sell verdict.
+    _downside = bool(c.get("targets_downside"))
+    _t1_label = "📉 Down Target 1:" if _downside else "🚀 Target 1:"
+    _t2_label = "📉 Down Target 2:" if _downside else "💎 Target 2:"
+    _t1_color = "#b91c1c" if _downside else "#15803d"
+    _t2_color = "#b91c1c" if _downside else "#0284c7"
     action_matrix_html = (
         f'<div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 8px; margin: 4px 0 6px 0; font-size: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; height: 48px; box-sizing: border-box; align-content: center;">'
         f'<div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: #64748b; font-weight: 700;">🎯 Entry:</span> <b style="color: #0f172a;">{entry_zone_str}</b></div>'
         f'<div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: #b91c1c; font-weight: 700;">🛡️ Stop:</span> <b style="color: #b91c1c;">Tk {floor_val:.2f} ({floor_pct:+.1f}%)</b></div>'
-        f'<div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: #15803d; font-weight: 700;">🚀 Target 1:</span> <b style="color: #15803d;">Tk {target1_val:.2f} ({target_pct:+.1f}%)</b></div>'
-        f'<div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: #0284c7; font-weight: 700;">💎 Target 2:</span> <b style="color: #0284c7;">Tk {target2_val:.2f} ({target2_pct:+.1f}%)</b></div>'
+        f'<div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: {_t1_color}; font-weight: 700;">{_t1_label}</span> <b style="color: {_t1_color};">Tk {target1_val:.2f} ({target_pct:+.1f}%)</b></div>'
+        f'<div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: {_t2_color}; font-weight: 700;">{_t2_label}</span> <b style="color: {_t2_color};">Tk {target2_val:.2f} ({target2_pct:+.1f}%)</b></div>'
         f'</div>'
     )
 
@@ -1070,7 +1209,7 @@ def render_mandatory_stock_card(c: dict, show_expander: bool = True):
                     **🎯 ACTIONABLE SETUP (SELL / EXIT CANDIDATE)**
                     - **Current Price**: `Tk {ltp:.2f}`
                     - **Exit / Breakdown Level**: `Tk {floor_val:.2f}`
-                    - **Stop / Invalidation**: `Tk {target1_val:.2f}`
+                    - **Stop / Invalidation**: `Tk {float(c.get('resistance', target1_val)):.2f}`
                     - **Downside Target 1**: `Tk {c.get('downside_target', round(floor_val * 0.98, 2)):.2f}`
                     - **Downside Target 2**: `Tk {c.get('downside_target2', round(floor_val * 0.95, 2)):.2f}`
                     """
@@ -5496,7 +5635,7 @@ with tab_portfolio:
                         <div style="font-size: 11.5px; color: #334155; font-weight: 600; line-height: 1.6;">
                             Entry: <b>{_c['entry_zone']}</b><br>
                             Stop: <b>{_c['floor']:,.2f}</b> &bull; Target: <b>{_c['target1']:,.2f}</b><br>
-                            Support: <b>{_c['floor']:,.2f}</b> &bull; Resistance: <b>{_c['target1']:,.2f}</b>
+                            Support: <b>{_c['floor']:,.2f}</b> &bull; Resistance: <b>{_c.get('resistance', _c['target1']):,.2f}</b>
                         </div>
                         <div style="font-size: 11px; color: #475569; margin-top: 4px;">{_c.get('trigger_tag', '')}</div>
                     </div>
@@ -5509,7 +5648,7 @@ with tab_portfolio:
             ]
             for _i, _c in enumerate(_top5, 1):
                 _caption_lines.append(
-                    f"{_i}. {_c['symbol']} — {_c['signal']} ({_c['score']}/100) @ Tk {_c['ltp']:,.2f} | Entry {_c['entry_zone']} | Stop {_c['floor']:,.2f} | Target {_c['target1']:,.2f} | Support {_c['floor']:,.2f} | Resistance {_c['target1']:,.2f}"
+                    f"{_i}. {_c['symbol']} — {_c['signal']} ({_c['score']}/100) @ Tk {_c['ltp']:,.2f} | Entry {_c['entry_zone']} | Stop {_c['floor']:,.2f} | Target {_c['target1']:,.2f} | Support {_c['floor']:,.2f} | Resistance {_c.get('resistance', _c['target1']):,.2f}"
                 )
             _caption_lines += [
                 "",

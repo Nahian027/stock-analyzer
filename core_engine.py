@@ -532,6 +532,14 @@ def evaluate_ticker(ticker: str, df_daily: pd.DataFrame, df_5m: Optional[pd.Data
             signal = "SELL"
             setup_status = "Bearish Breakdown"
 
+    # 6b. Pattern-bias consistency cap: a bearish candlestick reversal detected
+    # above (e.g. Bearish Engulfing) must never carry a BUY-side signal, no
+    # matter how the score / next-move branches above resolved. The verdict is
+    # capped at HOLD until a later bar invalidates the pattern.
+    if pattern_bias == "Bearish" and "BUY" in signal:
+        signal = "HOLD"
+        setup_status = "Consolidating / Range"
+
     rsi_1d = calculate_rsi(df['Close'], period=14)
     ema_20_val = float(df['Close'].ewm(span=20, adjust=False).mean().iloc[-1])
     
@@ -553,6 +561,8 @@ def evaluate_ticker(ticker: str, df_daily: pd.DataFrame, df_5m: Optional[pd.Data
         "setup_status": setup_status,
         "target": target,
         "target_pct": target_pct,
+        "downside_target": round(floor * 0.98, 2),
+        "downside_target2": round(floor * 0.95, 2),
         "floor": floor,
         "floor_pct": floor_pct,
         "rrr": dynamic_rrr,
