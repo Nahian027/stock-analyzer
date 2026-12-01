@@ -73,7 +73,7 @@ def get_bangladesh_today() -> dt.date:
 
 # Page configuration
 st.set_page_config(
-    page_title="DSE BD - Market Analyzer",
+    page_title="DSE Stock Agent — Free DSE Signals",
     page_icon="🇧🇩",
     layout="wide"
 )
@@ -1180,7 +1180,7 @@ st.sidebar.header("⚡ Live Market Stream")
 is_market_open = m_status.get("is_open", False)
 
 if is_market_open:
-    refresh_sec = st.sidebar.slider("Auto-Refresh Interval (Seconds)", min_value=5, max_value=60, value=10, step=5)
+    refresh_sec = st.sidebar.slider("Auto-Refresh Interval (Seconds)", min_value=5, max_value=120, value=60, step=5)
     st_autorefresh(interval=refresh_sec * 1000, key="dse_live_price_autorefresh_open")
     refresh_display_text = f"{refresh_sec}s"
 else:
@@ -5411,10 +5411,13 @@ with top_h_col1:
     st.markdown("""
     <div style="padding-top: 4px;">
         <h1 style="margin: 0; padding: 0; font-size: 26px; font-weight: 900; color: #0f172a; letter-spacing: -0.5px;">
-            DSE BD- MARKET ANALYZER
+            DSE STOCK AGENT — FREE DSE SIGNALS
         </h1>
         <div style="font-size: 12px; color: #64748b; margin-top: 2px; font-weight: 600;">
             🏛️ Dhaka Stock Exchange Real-Time Market Intelligence & Pattern Scanner
+        </div>
+        <div style="display: inline-block; font-size: 12px; color: #15803d; background: #f0fdf4; border: 1px solid #86efac; border-radius: 20px; padding: 3px 12px; margin-top: 6px; font-weight: 800;">
+            ✅ 100% Free &bull; No fees &bull; No subscription &bull; New signals every trading day
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -5456,6 +5459,71 @@ tab_portfolio, tab_agent, tab_screener, tab_patterns = st.tabs([
 ])
 
 with tab_portfolio:
+
+    # ============================================================
+    # 🎬 CONTENT / VIEWS — TODAY'S FREE SIGNAL PACK (earn by views)
+    # Concise, share-ready summary built from the SAME cached
+    # get_unified_stock_analysis_payload() used by the board below,
+    # so every number here matches the rest of the app exactly.
+    # ============================================================
+    st.markdown("""
+    <div style="background: linear-gradient(90deg, #052e16, #14532d); border-radius: 12px; padding: 12px 18px; margin-bottom: 10px;">
+        <div style="font-size: 17px; font-weight: 900; color: #ffffff;">🎬 TODAY'S FREE SIGNALS — READY TO SHARE</div>
+        <div style="font-size: 12px; color: #bbf7d0; font-weight: 600;">100% Free &bull; No fees &bull; Copy a card, post it, earn by views &bull; Powered by DSE Stock Agent</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    try:
+        _content_payloads = []
+        for _item in WATCHLIST_STOCKS:
+            try:
+                _p = get_unified_stock_analysis_payload(_item["symbol"], unified_quotes)
+                if _p and float(_p.get("ltp", 0)) > 0:
+                    _content_payloads.append(_p)
+            except Exception:
+                continue
+        _content_payloads.sort(key=lambda _x: int(_x.get("score", 0)), reverse=True)
+        _top5 = _content_payloads[:5]
+
+        if _top5:
+            _top_cols = st.columns(len(_top5))
+            for _col, _c in zip(_top_cols, _top5):
+                with _col:
+                    st.markdown(f"""
+                    <div style="background: #ffffff; border: 1.5px solid {_c.get('border_color', '#e2e8f0')}; border-radius: 10px; padding: 10px 12px; height: 100%;">
+                        <div style="font-size: 15px; font-weight: 900; color: #0f172a;">{_c['symbol']} <span style="font-size: 11px; color: #64748b;">Tk {_c['ltp']:,.2f} ({_c['pct_change']:+.2f}%)</span></div>
+                        <div style="font-size: 12.5px; font-weight: 900; color: {_c.get('badge_color', '#334155')};">{_c['signal']} &bull; {_c['score']}/100</div>
+                        <div style="font-size: 11.5px; color: #334155; font-weight: 600; line-height: 1.6;">
+                            Entry: <b>{_c['entry_zone']}</b><br>
+                            Stop: <b>{_c['floor']:,.2f}</b> &bull; Target: <b>{_c['target1']:,.2f}</b>
+                        </div>
+                        <div style="font-size: 11px; color: #475569; margin-top: 4px;">{_c.get('trigger_tag', '')}</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+            _caption_lines = [
+                "📊 DSE Today's Top Signals — FREE (no fees, no subscription)",
+                f"DSEX: {idx_dsex['value']:,.2f} ({idx_dsex['pct_change']:+.2f}%) | Turnover: Tk {float(stats_data.get('value_mn', 0.0)) / 10.0:,.1f} Cr | 🟢 {stats_data.get('advanced', 0)} 🔴 {stats_data.get('declined', 0)}",
+                "",
+            ]
+            for _i, _c in enumerate(_top5, 1):
+                _caption_lines.append(
+                    f"{_i}. {_c['symbol']} — {_c['signal']} ({_c['score']}/100) @ Tk {_c['ltp']:,.2f} | Entry {_c['entry_zone']} | Stop {_c['floor']:,.2f} | Target {_c['target1']:,.2f}"
+                )
+            _caption_lines += [
+                "",
+                "Powered by DSE Stock Agent — Free, no fees",
+                "⚠️ Signals are analysis, not financial advice. Trade at your own risk.",
+                "#DSE #DhakaStockExchange #BangladeshStocks #StockMarketBD #DSEX",
+            ]
+            st.text_area(
+                "📋 Ready-to-post caption (Facebook / YouTube) — copy & post:",
+                value="\n".join(_caption_lines),
+                height=190,
+                key="content_caption_today",
+            )
+    except Exception:
+        st.caption("🎬 Today's content pack could not be built right now — the full board below still works.")
 
     # 1. Main Live Index Bar
     dsex_c = "#00C853" if idx_dsex["change"] >= 0 else "#D50000"
