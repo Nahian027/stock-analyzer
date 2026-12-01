@@ -6104,6 +6104,18 @@ Mathematical Ordering: S3 &lt; S2 &lt; S1 &lt; C &lt; R1 &lt; R2 &lt; R3
         # what the "Highest Peak Target" metric means even on SELL payloads.
         insp_buy_p = float(insp_setup_payload.get('floor', decision['target_buying_price']))
         insp_sell_p = float(insp_setup_payload.get('resistance', insp_setup_payload.get('target1', decision['target_selling_price'])))
+        # SSOT binding: the Risk / Reward tile shows the unified payload's RRR
+        # (the same value the deep audit text prints), not evaluate_stock_signals'
+        # own rr_ratio — that recomputes reward/risk from a separate
+        # evaluate_ticker run on the inspector's df with the raw close as the
+        # reference price, and disagreed with the audit (BRACBANK tile 0.67 vs
+        # audit text 0.9). Payload rrr is reward-to-Target-1 / risk-to-floor
+        # measured from the entry-zone midpoint.
+        insp_rrr = decision['rr_ratio']
+        if insp_setup_payload.get('rrr'):
+            insp_rrr = float(insp_setup_payload['rrr'])
+        elif insp_setup_payload.get('rr1'):
+            insp_rrr = float(insp_setup_payload['rr1'])
         insp_down_pct = round(((ltp_s - insp_buy_p) / ltp_s) * 100, 1) if ltp_s > 0 and insp_buy_p < ltp_s else 0.0
         insp_up_pct = round(((insp_sell_p - ltp_s) / ltp_s) * 100, 1) if ltp_s > 0 and insp_sell_p > ltp_s else 0.0
 
@@ -6117,7 +6129,7 @@ Mathematical Ordering: S3 &lt; S2 &lt; S1 &lt; C &lt; R1 &lt; R2 &lt; R3
         with m4:
             st.metric("🟢 Turnaround Floor", f"Tk {insp_buy_p:.2f}", f"-{insp_down_pct:.1f}%")
         with m5:
-            st.metric("Risk / Reward", f"1 : {decision['rr_ratio']}")
+            st.metric("Risk / Reward", f"1 : {insp_rrr}")
         with m6:
             verdict_html = f"""<div style="background-color: {decision['color']}15; border: 1.5px solid {decision['color']}; border-radius: 8px; padding: 8px 12px; text-align: center;"><span style="font-size: 11px; font-weight: bold; color: #64748b;">ACTION VERDICT</span><br><span class="{decision['blinker_class']}"></span><strong style="color: {decision['color']}; font-size: 16px;">{decision['action']} ({decision['score']})</strong></div>"""
             st.markdown(verdict_html, unsafe_allow_html=True)
