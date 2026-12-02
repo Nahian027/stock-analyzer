@@ -30,6 +30,17 @@ from core_engine import (
 )
 
 try:
+    from core_engine import compute_sr_levels
+except (ImportError, AttributeError):
+    def compute_sr_levels(df, price):
+        import core_engine as ce
+        import importlib
+        ce = importlib.reload(ce)
+        if hasattr(ce, 'compute_sr_levels'):
+            return ce.compute_sr_levels(df, price)
+        return (None, None)
+
+try:
     from core_engine import generate_deep_bengali_stock_audit, evaluate_stock_pattern_rules
 except (ImportError, AttributeError):
     def generate_deep_bengali_stock_audit(sym: str, df: pd.DataFrame, live_quote: dict = None, setup_info: dict = None) -> dict:
@@ -774,6 +785,14 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
     target1_pct = round(((target1_val - ltp_val) / (ltp_val + 1e-9)) * 100, 1)
     target2_pct = round(((target2_val - ltp_val) / (ltp_val + 1e-9)) * 100, 1)
 
+    # DISPLAY Support / Resistance — standard method (fractal swing pivots on
+    # actual daily highs/lows over the full history, >= 1% from price).
+    # Display-only: floor (Stop) and targets are plan levels and do NOT change.
+    try:
+        _sr_support, _sr_resistance = compute_sr_levels(df_h, ltp_val)
+    except Exception:
+        _sr_support, _sr_resistance = None, None
+
     # -------------------------------------------------------------
     # Professional Quantitative Signal & Setup Classification:
     # -------------------------------------------------------------
@@ -805,6 +824,11 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
     )
 
     is_testing_support = is_near_support and not has_bounce_evidence
+
+    # Display strings for the S/R pair named in verdict prose below
+    # ("—" when no qualifying swing pivot exists on that side).
+    _sr_sup_disp = f"{_sr_support:.2f}" if _sr_support is not None else "—"
+    _sr_res_disp = f"{_sr_resistance:.2f}" if _sr_resistance is not None else "—"
 
     # Signal and Order Classification with Full Directional Coherence
     if score_val >= 75:
@@ -873,7 +897,7 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
         trigger_tag_bg = "#fefce8"
         trigger_tag_fg = "#a16207"
         trigger_tag_border = "#fef08a"
-        action_detail = f"শেয়ারটি বর্তমানে {floor_val:.2f} (সাপোর্ট) থেকে {target1_val:.2f} (রেজিস্ট্যান্স) রেঞ্জে অবস্থান করছে (স্কোর: {score_val}/100)। নিশ্চিত রিবাউন্ড বা ব্রেকআউট কনফার্ম হওয়া পর্যন্ত অপেক্ষা করুন।"
+        action_detail = f"শেয়ারটি বর্তমানে {_sr_sup_disp} (সাপোর্ট) থেকে {_sr_res_disp} (রেজিস্ট্যান্স) রেঞ্জে অবস্থান করছে (স্কোর: {score_val}/100)। নিশ্চিত রিবাউন্ড বা ব্রেকআউট কনফার্ম হওয়া পর্যন্ত অপেক্ষা করুন।"
     elif score_val >= 30 and not (ltp_val < floor_val * 0.985):
         signal_val = "SELL / EXIT"
         order_badge_color = "#dc2626"
@@ -998,6 +1022,8 @@ def get_unified_stock_analysis_payload(sym: str, quotes_dict: dict = None) -> di
         "trigger_tag_border": trigger_tag_border,
         "floor": floor_val,
         "resistance": _resistance_val,
+        "sr_support": _sr_support,
+        "sr_resistance": _sr_resistance,
         "target": target1_val,
         "target1": target1_val,
         "target2": target2_val,
@@ -1136,15 +1162,19 @@ def render_mandatory_stock_card(c: dict, show_expander: bool = True):
         f'</div>'
     )
 
-    # Clearly labelled Support / Resistance line (same payload values the
-    # Top-5 section uses: floor = Support, structural resistance = Resistance;
-    # 'resistance' is the pre-swap structural level, so it stays correct even
-    # on SELL cards whose Target fields carry downside levels).
-    _res_val = float(c.get("resistance", target1_val))
+    # Clearly labelled Support / Resistance line — standard display method:
+    # fractal swing pivots on daily highs/lows over the full history
+    # (payload sr_support / sr_resistance). Display-only; the Stop above
+    # stays = floor and Targets stay as computed. A side with no qualifying
+    # pivot renders "—".
+    _sr_sup = c.get("sr_support")
+    _sr_res = c.get("sr_resistance")
+    _sr_sup_txt = f"Tk {float(_sr_sup):.2f}" if _sr_sup is not None else "—"
+    _sr_res_txt = f"Tk {float(_sr_res):.2f}" if _sr_res is not None else "—"
     sr_line_html = (
         f'<div style="display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 4px 8px; margin: 0 0 6px 0; font-size: 11px;">'
-        f'<span style="color: #15803d; font-weight: 800;">🟢 Support: Tk {floor_val:.2f}</span>'
-        f'<span style="color: #b91c1c; font-weight: 800;">🔴 Resistance: Tk {_res_val:.2f}</span>'
+        f'<span style="color: #15803d; font-weight: 800;">🟢 Support: {_sr_sup_txt}</span>'
+        f'<span style="color: #b91c1c; font-weight: 800;">🔴 Resistance: {_sr_res_txt}</span>'
         f'</div>'
     )
 
@@ -1231,7 +1261,7 @@ def render_mandatory_stock_card(c: dict, show_expander: bool = True):
                     **🎯 ACTIONABLE SETUP (WATCH / RANGE CANDIDATE)**
                     - **Consolidation Range**: `Tk {floor_val:.2f} – Tk {target1_val:.2f}`
                     - **Upside Trigger**: `Above Tk {target1_val:.2f}`
-                    - **Support Defense**: `Tk {floor_val:.2f}`
+                    - **Support Defense**: `{_sr_sup_txt}`
                     """
                 st.markdown(f"""
                 {action_md}
@@ -5641,6 +5671,8 @@ with tab_portfolio:
             _top_cols = st.columns(len(_top5))
             for _col, _c in zip(_top_cols, _top5):
                 with _col:
+                    _sr_s_txt = f"{float(_c['sr_support']):,.2f}" if _c.get('sr_support') is not None else "—"
+                    _sr_r_txt = f"{float(_c['sr_resistance']):,.2f}" if _c.get('sr_resistance') is not None else "—"
                     st.markdown(f"""
                     <div style="background: #ffffff; border: 1.5px solid {_c.get('border_color', '#e2e8f0')}; border-radius: 10px; padding: 10px 12px; height: 100%;">
                         <div style="font-size: 15px; font-weight: 900; color: #0f172a;">{_c['symbol']} <span style="font-size: 11px; color: #64748b;">Tk {_c['ltp']:,.2f} ({_c['pct_change']:+.2f}%)</span></div>
@@ -5648,7 +5680,7 @@ with tab_portfolio:
                         <div style="font-size: 11.5px; color: #334155; font-weight: 600; line-height: 1.6;">
                             Entry: <b>{_c['entry_zone']}</b><br>
                             Stop: <b>{_c['floor']:,.2f}</b> &bull; Target: <b>{_c['target1']:,.2f}</b><br>
-                            Support: <b>{_c['floor']:,.2f}</b> &bull; Resistance: <b>{_c.get('resistance', _c['target1']):,.2f}</b>
+                            Support: <b>{_sr_s_txt}</b> &bull; Resistance: <b>{_sr_r_txt}</b>
                         </div>
                         <div style="font-size: 11px; color: #475569; margin-top: 4px;">{_c.get('trigger_tag', '')}</div>
                     </div>
@@ -5660,8 +5692,10 @@ with tab_portfolio:
                 "",
             ]
             for _i, _c in enumerate(_top5, 1):
+                _cap_sr_s = f"{float(_c['sr_support']):,.2f}" if _c.get('sr_support') is not None else "—"
+                _cap_sr_r = f"{float(_c['sr_resistance']):,.2f}" if _c.get('sr_resistance') is not None else "—"
                 _caption_lines.append(
-                    f"{_i}. {_c['symbol']} — {_c['signal']} ({_c['score']}/100) @ Tk {_c['ltp']:,.2f} | Entry {_c['entry_zone']} | Stop {_c['floor']:,.2f} | Target {_c['target1']:,.2f} | Support {_c['floor']:,.2f} | Resistance {_c.get('resistance', _c['target1']):,.2f}"
+                    f"{_i}. {_c['symbol']} — {_c['signal']} ({_c['score']}/100) @ Tk {_c['ltp']:,.2f} | Entry {_c['entry_zone']} | Stop {_c['floor']:,.2f} | Target {_c['target1']:,.2f} | Support {_cap_sr_s} | Resistance {_cap_sr_r}"
                 )
             _caption_lines += [
                 "",

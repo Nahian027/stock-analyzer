@@ -332,6 +332,55 @@ def calculate_composite_score(
     return int(round(np.clip(raw_score, 10.0, 95.0), 0))
 
 
+def compute_sr_levels(df: pd.DataFrame, price: float):
+    """
+    Standard DISPLAY Support / Resistance (user-approved method, shared with
+    the Muse DSE Stock Agent app): fractal swing pivots on actual daily
+    HIGH / LOW prices over the full available history (~1 year).
+
+    - Swing high: a session whose high is the highest of itself ±3 sessions
+      (strictly higher than the 3 sessions before it).
+    - Swing low:  a session whose low is the lowest of itself ±3 sessions
+      (strictly lower than the 3 sessions before it).
+    - Support    = highest swing low  at least 1% BELOW the current price.
+    - Resistance = lowest  swing high at least 1% ABOVE the current price.
+    A side with no qualifying pivot returns None (UI renders "—").
+    These are display levels only; the trade plan's floor/target are separate.
+    Returns (support, resistance), each a float rounded to 2dp or None.
+    """
+    try:
+        if df is None or price is None or float(price) <= 0 or len(df) < 7:
+            return (None, None)
+        col_map = {c: c.capitalize() for c in df.columns}
+        d = df.rename(columns=col_map)
+        if 'High' not in d.columns or 'Low' not in d.columns:
+            return (None, None)
+        highs = pd.to_numeric(d['High'], errors='coerce').values
+        lows = pd.to_numeric(d['Low'], errors='coerce').values
+        n = len(highs)
+        price = float(price)
+        swing_highs = []
+        swing_lows = []
+        for i in range(3, n - 3):
+            h = highs[i]
+            if h == h and h > 0:
+                window = highs[i - 3:i + 4]
+                if h >= np.nanmax(window) and h > np.nanmax(highs[i - 3:i]):
+                    swing_highs.append(float(h))
+            l = lows[i]
+            if l == l and l > 0:
+                window = lows[i - 3:i + 4]
+                if l <= np.nanmin(window) and l < np.nanmin(lows[i - 3:i]):
+                    swing_lows.append(float(l))
+        sup_candidates = [v for v in swing_lows if v <= price * 0.99]
+        res_candidates = [v for v in swing_highs if v >= price * 1.01]
+        support = round(max(sup_candidates), 2) if sup_candidates else None
+        resistance = round(min(res_candidates), 2) if res_candidates else None
+        return (support, resistance)
+    except Exception:
+        return (None, None)
+
+
 def evaluate_ticker(ticker: str, df_daily: pd.DataFrame, df_5m: Optional[pd.DataFrame] = None, rsi_5m_val: float = 50.0) -> Dict[str, Any]:
     """
     Single unified evaluation engine for any ticker.
